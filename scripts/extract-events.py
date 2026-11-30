@@ -53,6 +53,8 @@ with zipfile.ZipFile(excel_path) as z:
             if p not in unique_parts:
                 unique_parts.append(p)
         
+        if not unique_parts:
+            continue
         title = unique_parts[0]
         desc_parts = unique_parts[1:]
         

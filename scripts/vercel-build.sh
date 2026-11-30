@@ -5,6 +5,10 @@ set -eu
 case "${VERCEL_ENV:-}" in
   production) expected=prod ;;
   preview) expected=preview ;;
+  "")
+    # Local builds have no VERCEL_ENV; on Vercel (VERCEL=1) an unknown environment must not skip the deploy-key check.
+    if [ -n "${VERCEL:-}" ]; then echo "VERCEL_ENV fehlt; Build ohne Convex-Deploy abgebrochen." >&2; exit 1; fi
+    exec npm run build ;;
   *) exec npm run build ;;
 esac
 if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
