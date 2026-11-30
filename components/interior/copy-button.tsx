@@ -28,24 +28,25 @@ function writeFallback(text: string): boolean {
   area.style.top = "0";
   area.style.left = "0";
   area.style.opacity = "0";
-  document.body.appendChild(area);
-
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const selection = document.getSelection();
   const previous =
     selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
 
-  area.select();
+  document.body.appendChild(area);
   let ok = false;
   try {
+    area.select();
     ok = document.execCommand("copy");
   } catch {
     ok = false;
-  }
-
-  document.body.removeChild(area);
-  if (selection && previous) {
-    selection.removeAllRanges();
-    selection.addRange(previous);
+  } finally {
+    area.remove();
+    focused?.focus({ preventScroll: true });
+    if (selection && previous) {
+      selection.removeAllRanges();
+      selection.addRange(previous);
+    }
   }
   return ok;
 }
@@ -59,6 +60,7 @@ export function useCopyToClipboard({
   const [ticket, setTicket] = useState(0);
 
   const mounted = useRef(true);
+  const opId = useRef(0);
   const copied = useRef(onCopy);
   copied.current = onCopy;
   const failed = useRef(onError);
@@ -72,12 +74,14 @@ export function useCopyToClipboard({
   }, []);
 
   const reset = useCallback(() => {
+    opId.current += 1;
     setStatus("idle");
     setTicket(0);
   }, []);
 
   const copy = useCallback(async (text: string) => {
     if (!text) return false;
+    const id = ++opId.current;
 
     let ok = false;
     let reason: unknown = null;
@@ -98,13 +102,14 @@ export function useCopyToClipboard({
       }
     }
 
-    if (!mounted.current) return ok;
+    // A newer copy (or reset) owns the feedback; don't let this one overwrite it.
+    if (!mounted.current || id !== opId.current) return ok;
 
     setStatus(ok ? "copied" : "error");
     setTicket((t) => t + 1);
 
     if (ok) copied.current?.(text);
-    else failed.current?.(reason);
+    else failed.current?.(reason ?? new Error("Clipboard copy failed"));
 
     return ok;
   }, []);
@@ -154,6 +159,7 @@ export function CopyButton({
   ];
 
   return (
+    <>
     <motion.button
       type="button"
       disabled={disabled}
@@ -246,10 +252,11 @@ export function CopyButton({
           </motion.span>
         ))}
       </span>
-
-      <span role="status" aria-live="polite" className="sr-only">
-        {status === "copied" ? copiedLabel : status === "error" ? errorLabel : ""}
-      </span>
     </motion.button>
+    {/* Live region sits beside the button: button descendants can be flattened by assistive tech. */}
+    <span role="status" aria-live="polite" className="sr-only">
+      {status === "copied" ? copiedLabel : status === "error" ? errorLabel : ""}
+    </span>
+    </>
   );
 }

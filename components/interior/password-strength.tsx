@@ -13,7 +13,7 @@ const INSTANT = { duration: 0 } as const;
 const COMMON = /^(?:password|passw0rd|qwerty|letmein|welcome|admin|iloveyou|monkey|dragon|abc123|111111|123123|123456)/i;
 const RUN = /(.)\1{3,}/;
 const RUN_UP = /(?:0123|1234|2345|3456|4567|5678|6789|abcd|bcde|cdef|defg|qwer|wert|erty|asdf)/i;
-const SYMBOL = /[!-/:-@[-`{-~]/;
+const SYMBOL = /[^\p{L}\p{N}\s]/u;
 
 export type PasswordRule = {
   id: string;
@@ -43,7 +43,7 @@ export const defaultPasswordRules: readonly PasswordRule[] = [
   {
     id: "case",
     label: "Groß- und Kleinbuchstaben",
-    test: (v) => /[a-z]/.test(v) && /[A-Z]/.test(v),
+    test: (v) => /\p{Ll}/u.test(v) && /\p{Lu}/u.test(v),
   },
   { id: "digit", label: "Eine Zahl", test: (v) => /\d/.test(v) },
   { id: "symbol", label: "Ein Sonderzeichen", test: (v) => SYMBOL.test(v) },
@@ -113,8 +113,8 @@ export type PasswordStrengthProps = {
 const TONES = {
   none: { bar: "bg-neutral-300 dark:bg-white/20", text: "text-neutral-500 dark:text-neutral-400" },
   danger: { bar: "bg-red-500", text: "text-red-600 dark:text-red-400" },
-  caution: { bar: "bg-amber-500", text: "text-amber-600 dark:text-amber-400" },
-  safe: { bar: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
+  caution: { bar: "bg-amber-500", text: "text-amber-700 dark:text-amber-400" },
+  safe: { bar: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400" },
 } as const;
 
 function toneFor(score: number, max: number) {
@@ -191,7 +191,7 @@ export function PasswordStrength({
 
         <motion.span
           aria-hidden
-          className="whitespace-nowrap text-[11.5px] leading-5 text-amber-600 dark:text-amber-400"
+          className="whitespace-nowrap text-[11.5px] leading-5 text-amber-700 dark:text-amber-400"
           initial={false}
           animate={{ opacity: guessable ? 1 : 0 }}
           transition={reduced ? INSTANT : CROSSFADE}

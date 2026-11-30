@@ -166,6 +166,12 @@ export function useOtpInput({
       onChange: (e) => {
         const previous = charsRef.current[index] ?? "";
         const raw = e.currentTarget.value;
+        // A full code (OTP autofill) replaces everything, even if it starts with the old char.
+        const full = keep(raw);
+        if (full.length >= length) {
+          fillFrom(0, full);
+          return;
+        }
         const trimmed =
           raw.length > 1 && previous && raw.startsWith(previous)
             ? raw.slice(previous.length)
@@ -244,8 +250,11 @@ export function useOtpInput({
       },
       onFocus: (e) => {
         e.currentTarget.select();
+        // Only redirect focus entering from outside; moving between cells (Tab, arrows) must stay put.
+        const from = e.relatedTarget as HTMLInputElement | null;
+        const fromCell = !!from && refs.current.includes(from);
         const firstEmpty = charsRef.current.findIndex((c) => c === "");
-        if (firstEmpty !== -1 && firstEmpty < index) {
+        if (!fromCell && firstEmpty !== -1 && firstEmpty < index) {
           focusAt(firstEmpty);
           return;
         }
@@ -310,7 +319,7 @@ export function OtpInput({
   errorMessage = "",
   successMessage = "",
   hint = "",
-  label = "Verification code",
+  label = "Bestätigungscode",
   groupEvery = 3,
   disabled = false,
   autoFocus = false,
@@ -337,10 +346,7 @@ export function OtpInput({
   useImperativeHandle(
     ref,
     () => ({
-      clear: () => {
-        clear();
-        focusAt(0);
-      },
+      clear,
       focus: () => focusAt(0),
     }),
     [clear, focusAt],
@@ -390,14 +396,14 @@ export function OtpInput({
             >
               <input
                 {...getCellProps(i)}
-                aria-label={`${label}, Ziffer ${i + 1} von ${length}`}
+                aria-label={`${label}, ${mode === "numeric" ? "Ziffer" : "Zeichen"} ${i + 1} von ${length}`}
                 aria-invalid={error || undefined}
                 aria-describedby={hasStatus ? statusId : undefined}
                 className={`h-12 w-full min-w-0 rounded-[10px] border-2 text-center text-[15px] text-transparent caret-transparent outline-none transition-[background-color,border-color,box-shadow] duration-150 selection:bg-transparent focus-visible:outline-none disabled:opacity-50 ${
                   error
-                    ? "border-red-500 bg-white dark:border-red-400 dark:bg-[#252522]"
+                    ? `border-red-500 bg-white dark:border-red-400 dark:bg-[#252522] ${active ? "shadow-[0_0_0_3px_var(--accent)]" : ""}`
                     : success
-                      ? "border-emerald-500 bg-white dark:border-emerald-400 dark:bg-[#252522]"
+                      ? `border-emerald-500 bg-white dark:border-emerald-400 dark:bg-[#252522] ${active ? "shadow-[0_0_0_3px_var(--accent)]" : ""}`
                       : active
                         ? "border-[var(--accent)] bg-white dark:border-[var(--accent)] dark:bg-[#252522]"
                         : char
@@ -458,7 +464,7 @@ export function OtpInput({
 
       {hasStatus && (
         <>
-          <div aria-hidden className="mt-2 grid h-4 text-[11.5px] leading-[16px]">
+          <div aria-hidden className="mt-2 grid min-h-4 text-[11.5px] leading-[16px]">
             <AnimatePresence initial={false} mode="wait">
               <motion.span
                 key={status}

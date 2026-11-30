@@ -36,7 +36,6 @@ const NONE: readonly string[] = [];
 const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-type Inertable = HTMLElement & { inert?: boolean };
 
 export type UseAutoHeightResult = {
   ref: React.RefObject<HTMLDivElement | null>;
@@ -304,15 +303,6 @@ function AccordionRow({
 }) {
   const { ref, height, ready } = useAutoHeight();
 
-  useEffect(() => {
-    const el = ref.current as Inertable | null;
-    if (!el) return;
-    el.inert = !open;
-    return () => {
-      el.inert = false;
-    };
-  }, [ref, open]);
-
   return (
     <div>
       <div role="heading" aria-level={headingLevel}>
@@ -369,6 +359,7 @@ function AccordionRow({
         <div
           {...panel}
           ref={ref}
+          inert={!open}
           className="outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]"
           style={{
             maxHeight: maxPanelHeight,

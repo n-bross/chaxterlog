@@ -77,7 +77,7 @@ export function useDropdown({
         i = (i + dir + n) % n;
         if (!items[i].disabled) return i;
       }
-      return from;
+      return -1;
     },
     [items],
   );
@@ -108,12 +108,12 @@ export function useDropdown({
   const select = useCallback(
     (index: number) => {
       const item = items[index];
-      if (!item || item.disabled) return;
+      if (disabled || !item || item.disabled) return;
       if (value === undefined) setUncontrolled(item.value);
       emit.current?.(item.value);
       close();
     },
-    [items, value, close],
+    [disabled, items, value, close],
   );
 
   const typeahead = useCallback(
@@ -214,7 +214,7 @@ export function useDropdown({
         e.preventDefault();
         close();
       } else if (e.key === "Tab") {
-        e.preventDefault();
+        // Refocus the trigger and let the browser continue the Tab from there.
         close();
       } else if (
         e.key.length === 1 &&
@@ -311,6 +311,7 @@ export function Dropdown({
         <input
           type="hidden"
           name={name}
+          disabled={disabled}
           value={selectedItem?.value ?? selectedValue ?? ""}
         />
       )}
@@ -327,7 +328,7 @@ export function Dropdown({
         <span className="sr-only">
           {label}: {selectedItem ? selectedItem.label : placeholder}
         </span>
-        <span className="truncate">
+        <span aria-hidden="true" className="truncate">
           {selectedItem ? selectedItem.label : placeholder}
         </span>
         <motion.svg

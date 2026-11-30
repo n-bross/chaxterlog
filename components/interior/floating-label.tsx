@@ -84,7 +84,7 @@ export function useFloatingLabel({
     el.addEventListener("input", read);
     el.addEventListener("change", read);
     let resetTimer: ReturnType<typeof setTimeout>;
-    const reset = () => { resetTimer = setTimeout(read, 0); };
+    const reset = () => { clearTimeout(resetTimer); resetTimer = setTimeout(read, 0); };
     el.form?.addEventListener("reset", reset);
     el.addEventListener("animationstart", read);
     return () => {
@@ -102,10 +102,13 @@ export function useFloatingLabel({
 
   const onFocus = useCallback(() => setFocused(true), []);
   const onBlur = useCallback(() => setFocused(false), []);
+  // Controlled fields follow `value` (the parent may reject an edit); only uncontrolled ones read the DOM.
+  const controlled = value !== undefined;
   const onChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) =>
-      settle(event.currentTarget.value.length, false),
-    [settle],
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      if (!controlled) settle(event.currentTarget.value.length, false);
+    },
+    [controlled, settle],
   );
 
   return {

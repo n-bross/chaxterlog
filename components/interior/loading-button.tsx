@@ -71,13 +71,20 @@ export function useAsyncAction({
       }, resetAfter);
     };
 
+    const action = act.current;
+    const current = () => alive.current && id === runId.current;
+
     Promise.resolve()
-      .then(() => act.current())
+      .then(() => (current() ? action() : undefined))
       .then(
         () => settle("success"),
         (error: unknown) => {
-          fail.current?.(error);
-          settle("error");
+          if (!current()) return;
+          try {
+            fail.current?.(error);
+          } finally {
+            settle("error");
+          }
         },
       );
   }, [clear, resetAfter]);
@@ -286,10 +293,10 @@ export function LoadingButton({
             </motion.span>
           ))}
         </span>
-        <span role="status" aria-live="polite" className="sr-only">
-          {status === "success" ? successLabel : status === "error" ? errorLabel : ""}
-        </span>
       </button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {status === "success" ? successLabel : status === "error" ? errorLabel : ""}
+      </span>
     </>
   );
 }

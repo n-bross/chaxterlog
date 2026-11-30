@@ -79,6 +79,30 @@ function unlockDocumentScroll() {
 
 const stack: object[] = [];
 
+// Inert is reference-counted so stacked modals closing out of order never
+// strip or re-apply another modal's background isolation.
+const inertCounts = new Map<Element, { count: number; previous: string | null }>();
+
+function holdInert(el: Element) {
+  const entry = inertCounts.get(el);
+  if (entry) {
+    entry.count += 1;
+    return;
+  }
+  inertCounts.set(el, { count: 1, previous: el.getAttribute("inert") });
+  el.setAttribute("inert", "");
+}
+
+function releaseInert(el: Element) {
+  const entry = inertCounts.get(el);
+  if (!entry) return;
+  entry.count -= 1;
+  if (entry.count > 0) return;
+  inertCounts.delete(el);
+  if (entry.previous === null) el.removeAttribute("inert");
+  else el.setAttribute("inert", entry.previous);
+}
+
 export type UseModalOptions = {
   open: boolean;
   onClose: () => void;
@@ -127,6 +151,7 @@ export function useModal({
   const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const downedOutside = useRef(false);
+  const [token] = useState(() => ({}));
 
   const baseId = useId();
   const titleId = `${baseId}-title`;
@@ -153,28 +178,18 @@ export function useModal({
     const parent = overlay?.parentElement;
     if (!overlay || !parent) return;
 
-    const changed: Array<[Element, string | null]> = [];
-    for (const child of Array.from(parent.children)) {
-      if (child === overlay) continue;
-      changed.push([child, child.getAttribute("inert")]);
-      child.setAttribute("inert", "");
-    }
+    const changed = Array.from(parent.children).filter((child) => child !== overlay);
+    changed.forEach(holdInert);
 
-    return () => {
-      for (const [child, previous] of changed) {
-        if (previous === null) child.removeAttribute("inert");
-        else child.setAttribute("inert", previous);
-      }
-    };
+    return () => changed.forEach(releaseInert);
   }, [open, target]);
 
   useEffect(() => {
     if (!open) return;
-    const token = {};
     stack.push(token);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       if (stack[stack.length - 1] !== token) return;
       if (!latest.current.closeOnEscape) return;
       event.preventDefault();
@@ -188,11 +203,12 @@ export function useModal({
       const index = stack.indexOf(token);
       if (index > -1) stack.splice(index, 1);
     };
-  }, [open]);
+  }, [open, token]);
 
   useEffect(() => {
     if (!open || !target) return;
     const onFocusIn = (event: FocusEvent) => {
+      if (stack[stack.length - 1] !== token) return;
       const panel = panelRef.current;
       const node = event.target as Node | null;
       if (!panel || !node || panel.contains(node)) return;
@@ -200,7 +216,7 @@ export function useModal({
     };
     document.addEventListener("focusin", onFocusIn);
     return () => document.removeEventListener("focusin", onFocusIn);
-  }, [open, target]);
+  }, [open, target, token]);
 
   useEffect(() => {
     if (!open || !target) return;
@@ -245,8 +261,10 @@ export function useModal({
   }, []);
 
   const onPointerDown = useCallback((event: React.PointerEvent) => {
-    const panel = panelRef.current;
-    downedOutside.current = !panel?.contains(event.target as Node);
+    // React events from nested portals bubble here too; only count real backdrop presses.
+    const node = event.target as Node;
+    downedOutside.current =
+      !!overlayRef.current?.contains(node) && !panelRef.current?.contains(node);
   }, []);
 
   const onClick = useCallback((event: React.MouseEvent) => {
