@@ -14,32 +14,36 @@ export type ChaxterEventInput = {
   description?: string;
 };
 
+// Event dates are stored and listed within this window (see convex/events.ts list defaults).
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+
+function calendarDay(year: number, month: number, day: number): string | null {
+  if (year < MIN_YEAR || year > MAX_YEAR) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/** Accepts exactly YYYY-MM-DD, YYYYMMDD, DD.MM.YYYY or DD/MM/YYYY and rejects impossible dates. */
 export function normalizeDate(input: string): string | null {
   const trimmed = input.trim();
-  // Format YYYY-MM-DD or YYYYMMDD
-  const isoMatch = trimmed.match(/^(\d{4})-?(\d{2})-?(\d{2})/);
-  if (isoMatch) {
-    const [, y, m, d] = isoMatch;
-    const year = Number(y);
-    const month = Number(m);
-    const day = Number(d);
-    if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const iso = trimmed.match(/^(\d{4})(-?)(\d{2})\2(\d{2})$/);
+  if (iso) return calendarDay(Number(iso[1]), Number(iso[3]), Number(iso[4]));
+  const de = trimmed.match(/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/);
+  if (de) return calendarDay(Number(de[4]), Number(de[3]), Number(de[1]));
+  return null;
+}
+
+// Content lines are NAME;PARAM="a:b":VALUE; the value starts at the first colon outside quotes.
+function splitContentLine(line: string): { name: string; value: string } | null {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '"') quoted = !quoted;
+    else if (line[i] === ":" && !quoted) {
+      return { name: line.slice(0, i).split(";")[0].trim().toUpperCase(), value: line.slice(i + 1).trim() };
     }
   }
-
-  // Format DD.MM.YYYY or DD/MM/YYYY
-  const deMatch = trimmed.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})/);
-  if (deMatch) {
-    const [, d, m, y] = deMatch;
-    const year = Number(y);
-    const month = Number(m);
-    const day = Number(d);
-    if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    }
-  }
-
   return null;
 }
 
@@ -61,22 +65,33 @@ export function parseIcsContent(content: string): ChaxterEventInput[] {
   }
 
   let inEvent = false;
+  let nested = 0; // depth of components inside the VEVENT, e.g. VALARM
   let currentStart = "";
   let currentSummary = "";
   let currentDesc = "";
 
   for (const rawLine of unfolded) {
-    const line = rawLine.trim();
-    if (line === "BEGIN:VEVENT") {
-      inEvent = true;
-      currentStart = "";
-      currentSummary = "";
-      currentDesc = "";
+    const parsed = splitContentLine(rawLine.trim());
+    if (!parsed) continue;
+    const { name, value } = parsed;
+    const component = value.toUpperCase();
+    if (name === "BEGIN") {
+      if (inEvent) nested++;
+      else if (component === "VEVENT") {
+        inEvent = true;
+        nested = 0;
+        currentStart = "";
+        currentSummary = "";
+        currentDesc = "";
+      }
       continue;
     }
-    if (line === "END:VEVENT") {
-      if (inEvent && currentStart && currentSummary) {
-        const date = normalizeDate(currentStart);
+    if (name === "END") {
+      if (!inEvent) continue;
+      if (nested > 0) { nested--; continue; }
+      if (component === "VEVENT") {
+        // DTSTART is a date (20261025) or a date-time (20261025T140000Z); only the date counts.
+        const date = currentSummary ? normalizeDate(currentStart.split("T")[0]) : null;
         if (date) {
           events.push({
             date,
@@ -84,42 +99,51 @@ export function parseIcsContent(content: string): ChaxterEventInput[] {
             description: currentDesc ? unescapeIcs(currentDesc) : undefined,
           });
         }
+        inEvent = false;
       }
-      inEvent = false;
       continue;
     }
 
-    if (!inEvent) continue;
-
-    if (line.startsWith("DTSTART")) {
-      const colonIdx = line.indexOf(":");
-      if (colonIdx !== -1) {
-        currentStart = line.slice(colonIdx + 1).trim();
-      }
-    } else if (line.startsWith("SUMMARY")) {
-      const colonIdx = line.indexOf(":");
-      if (colonIdx !== -1) {
-        currentSummary = line.slice(colonIdx + 1).trim();
-      }
-    } else if (line.startsWith("DESCRIPTION")) {
-      const colonIdx = line.indexOf(":");
-      if (colonIdx !== -1) {
-        currentDesc = line.slice(colonIdx + 1).trim();
-      }
-    }
+    if (!inEvent || nested > 0) continue;
+    if (name === "DTSTART") currentStart = value;
+    else if (name === "SUMMARY") currentSummary = value;
+    else if (name === "DESCRIPTION") currentDesc = value;
   }
 
   return events;
 }
 
 function unescapeIcs(str: string): string {
-  return str
-    .replace(/\\n/g, " ")
-    .replace(/\\N/g, " ")
-    .replace(/\\,/g, ",")
-    .replace(/\\;/g, ";")
-    .replace(/\\\\/g, "\\")
-    .trim();
+  return str.replace(/\\([\\;,nN])/g, (_, char: string) => (char === "n" || char === "N" ? " " : char)).trim();
+}
+
+// Splits one line at the delimiter, keeping delimiters inside "quoted" fields and unescaping "".
+function splitDelimited(line: string, delimiter: string): string[] {
+  const parts: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"') {
+      if (quoted && line[i + 1] === '"') { field += '"'; i++; }
+      else quoted = !quoted;
+    } else if (char === delimiter && !quoted) {
+      parts.push(field.trim());
+      field = "";
+    } else field += char;
+  }
+  parts.push(field.trim());
+  return parts;
+}
+
+// The first tab, semicolon or comma outside quotes decides the delimiter.
+function findDelimiter(line: string): string | null {
+  let quoted = false;
+  for (const char of line) {
+    if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === "\t" || char === ";" || char === ",")) return char;
+  }
+  return null;
 }
 
 /**
@@ -135,23 +159,9 @@ export function parseTextOrCsvContent(content: string): ChaxterEventInput[] {
   const lines = content.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
   for (const line of lines) {
-    // Try semicolon, tab, or comma delimiter
-    let parts: string[] = [];
-    if (line.includes("\t")) {
-      parts = line.split("\t").map((p) => p.trim());
-    } else if (line.includes(";")) {
-      parts = line.split(";").map((p) => p.trim());
-    } else if (line.includes(",")) {
-      parts = line.split(",").map((p) => p.trim());
-    } else if (line.includes(" - ")) {
-      parts = line.split(" - ").map((p) => p.trim());
-    }
-
-    if (parts.length >= 2) {
-      const datePart = parts[0].replace(/^["']|["']$/g, "").trim();
-      const titlePart = parts[1].replace(/^["']|["']$/g, "").trim();
-      const descPart = parts[2]?.replace(/^["']|["']$/g, "").trim();
-
+    const delimiter = findDelimiter(line);
+    if (delimiter) {
+      const [datePart = "", titlePart = "", descPart] = splitDelimited(line, delimiter).map((p) => p.replace(/^'|'$/g, "").trim());
       const date = normalizeDate(datePart);
       if (date && titlePart) {
         events.push({
@@ -163,8 +173,8 @@ export function parseTextOrCsvContent(content: string): ChaxterEventInput[] {
       }
     }
 
-    // Fallback: check if line starts with a date followed by text
-    const dateMatch = line.match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})[:\s-]+(.+)$/);
+    // Plain text: a date, then a separator, then the whole rest as the title ("25.10.2026 - Planung - Phase 2").
+    const dateMatch = line.match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})(?:\s*-\s*|:\s*|\s+)(.+)$/);
     if (dateMatch) {
       const date = normalizeDate(dateMatch[1]);
       const title = dateMatch[2].trim();
@@ -177,12 +187,15 @@ export function parseTextOrCsvContent(content: string): ChaxterEventInput[] {
   return events;
 }
 
+/** True for iCalendar content: a BEGIN:VCALENDAR or BEGIN:VEVENT line, in any letter case. */
+export function isIcsContent(content: string): boolean {
+  return /^BEGIN:(VCALENDAR|VEVENT)\s*$/im.test(content);
+}
+
 /**
  * Universal auto-detection parser for imported file or pasted text content.
  */
 export function parseEventImport(content: string): ChaxterEventInput[] {
-  if (content.includes("BEGIN:VCALENDAR") || content.includes("BEGIN:VEVENT")) {
-    return parseIcsContent(content);
-  }
+  if (isIcsContent(content)) return parseIcsContent(content);
   return parseTextOrCsvContent(content);
 }

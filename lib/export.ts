@@ -1,8 +1,9 @@
 // Quote every cell, neutralize spreadsheet formulas, and keep UTF-8 umlauts in Excel.
 export function csv(rows: unknown[][]): string {
   const cell = (value: unknown) => {
-    let text = value == null ? "" : String(value);
-    if (/^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
+    let text = String(value ?? "");
+    // Full-width ＝＋－＠ start formulas in some spreadsheet locales, too.
+    if (/^[\s]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
     return `"${text.replaceAll('"', '""')}"`;
   };
   return "\ufeff" + rows.map((row) => row.map(cell).join(";")).join("\r\n") + "\r\n";

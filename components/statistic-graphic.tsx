@@ -22,16 +22,18 @@ export function StatisticGraphic({ as: Tag = "div", className = "", title, subti
   const download = useAsyncAction({
     action: async () => {
       setError(false);
-      if (!element.current) return;
       const { downloadStatistic } = await import("@/lib/statistic-export");
+      // Checked after the import: the view may have changed while the module loaded.
+      const node = element.current;
+      if (!node) return;
       const name = ["chaxterlog", title, subtitle].filter(Boolean).join("-")
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9-]+/g, "-").toLowerCase();
-      await downloadStatistic(element.current, `${name}.tiff`);
+      await downloadStatistic(node, `${name}.tiff`);
     },
     onError: () => setError(true),
   });
   const label = download.pending ? "TIFF wird erstellt …" : `${title} als TIFF herunterladen`;
-  return <Tag ref={element} className={`statistic-graphic ${className}`} aria-label={title}>
+  return <Tag ref={element} className={`statistic-graphic ${className}`} role={Tag === "div" ? "group" : undefined} aria-label={title}>
     <button type="button" className="statistic-download icon-button" data-export-exclude=""
       aria-label={label} title={label} aria-busy={download.pending} disabled={disabled || download.pending} onClick={download.run}>
       <DownloadIcon />

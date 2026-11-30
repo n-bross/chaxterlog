@@ -8,7 +8,8 @@ export type EventDay = {
   u15: number;
   o15: number;
   total: number;
-  // Average of comparable normal days: same weekday, no event, café open, within ±8 weeks.
+  // Average of comparable normal days: same weekday, no event, at least one counted visit (the data
+  // has no opening hours, so a day without visits counts as closed), within ±8 weeks.
   baseline: { u15: number; o15: number; total: number; days: number } | null;
   // Relative difference to the baseline, e.g. 0.35 for +35 %; null without a comparison.
   uplift: number | null;
@@ -16,13 +17,16 @@ export type EventDay = {
   upliftO15: number | null;
 };
 
-const WINDOW_DAYS = 56;
+// Callers pass visits and all events for this many days around the reported event days.
+export const WINDOW_DAYS = 56;
 const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 const relative = (value: number, base: number) => (base > 0 ? value / base - 1 : null);
 
 /**
  * Compares every day with an event against normal days. Visits are not tied to a single event,
  * so several events on one day form one event day and share its visitors.
+ * Every date in `events` is excluded from the baseline, so pass all events of the loaded window,
+ * not only those of the reported period, and filter the returned event days afterwards.
  */
 export function analyzeEventDays(events: ChaxterEvent[], days: DayTotals[]) {
   const byDate = new Map(days.map((day) => [day.date, day]));

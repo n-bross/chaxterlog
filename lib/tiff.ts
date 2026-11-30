@@ -4,9 +4,11 @@ export function encodeTiff(width: number, height: number, rgba: Uint8ClampedArra
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || rgba.length !== width * height * 4) {
     throw new Error("Ungültige Bilddaten");
   }
-  const entries = 10;
+  const entries = 13;
   const bitsOffset = 8 + 2 + entries * 12 + 4;
-  const pixelsOffset = bitsOffset + 6;
+  const xResolutionOffset = bitsOffset + 6; // RATIONALs: two LONGs each
+  const yResolutionOffset = xResolutionOffset + 8;
+  const pixelsOffset = yResolutionOffset + 8;
   const byteCount = width * height * 3;
   if (pixelsOffset + byteCount > 0xffffffff) throw new Error("Bild zu groß für TIFF");
   const bytes = new Uint8Array(pixelsOffset + byteCount);
@@ -32,8 +34,15 @@ export function encodeTiff(width: number, height: number, rgba: Uint8ClampedArra
   entry(277, 3, 1, 3); // samples per pixel
   entry(278, 4, 1, height);
   entry(279, 4, 1, byteCount);
+  entry(282, 5, 1, xResolutionOffset);
+  entry(283, 5, 1, yResolutionOffset);
   entry(284, 3, 1, 1); // interleaved channels
+  entry(296, 3, 1, 2); // resolution in inches
   for (let i = 0; i < 3; i++) view.setUint16(bitsOffset + i * 2, 8, true);
+  for (const resolution of [xResolutionOffset, yResolutionOffset]) {
+    view.setUint32(resolution, 72, true); // 72 dpi: a neutral default, the image has no physical size
+    view.setUint32(resolution + 4, 1, true);
+  }
   for (let src = 0, dest = pixelsOffset; src < rgba.length; src += 4) {
     const alpha = rgba[src + 3] / 255;
     for (let channel = 0; channel < 3; channel++) {

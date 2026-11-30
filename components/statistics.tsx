@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dayKey } from "@/lib/tracking";
 import { analyzeAggregates, periodRange, previousRange, shiftPeriod, addDays, type Period, type SeriesPoint } from "@/lib/statistics";
 import { StatisticGraphic, DownloadIcon } from "./statistic-graphic";
-import { analyzeEventDays } from "@/lib/event-analytics";
+import { analyzeEventDays, WINDOW_DAYS } from "@/lib/event-analytics";
 import type { ChaxterEvent } from "@/lib/events";
 import ComboChart from "./combo-chart";
 
@@ -30,6 +30,9 @@ const change = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractio
 const shortDate = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" });
 const share = (part: number, total: number) => (total ? part / total : 0);
+// Date inputs can produce years like 10000; the calendar helpers only handle these.
+const MIN_DAY = "2000-01-01", MAX_DAY = "2099-12-31";
+const validInput = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= MIN_DAY && value <= MAX_DAY;
 
 function rangeTitle(period: ViewPeriod, anchor: string, customEnd?: string) {
   if (period === "custom") return anchor && customEnd ? `${shortDate(anchor)} – ${shortDate(customEnd)}` : "Eigener Zeitraum";
@@ -83,10 +86,9 @@ function Legend() {
   );
 }
 
-function FoldedSection({ id, title, description, children }: { id?: string; title: string; description: string; children: React.ReactNode }) {
+function FoldedSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   const [open, setOpen] = useState<readonly string[]>([]);
-  useEffect(() => { if (id && window.location.hash === `#${id}`) setOpen(["section"]); }, [id]);
-  return <div id={id}><Accordion className="statistics-accordion" headingLevel={2} maxPanelHeight={100000} open={open} onOpenChange={setOpen}
+  return <div><Accordion className="statistics-accordion" headingLevel={2} maxPanelHeight={100000} open={open} onOpenChange={setOpen}
     items={[{ id: "section", title: <span className="statistics-section-heading"><span>{title}</span><span>{description}</span></span>, content: open.includes("section") ? children : null }]} /></div>;
 }
 
@@ -118,7 +120,7 @@ export default function Statistics() {
   const requestId = useRef(0);
   const [days, setDays] = useState<DailyAggregate[]>([]);
   const [events, setEvents] = useState<ChaxterEvent[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState("");
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [error, setError] = useState(false);
 
@@ -133,27 +135,35 @@ export default function Statistics() {
   const range = useMemo(() => periodRange(period, activeAnchor, activeCustomEnd)!, [period, activeAnchor, activeCustomEnd]);
   const previous = useMemo(() => previousRange(period, activeAnchor, activeCustomEnd, today || undefined)!, [period, activeAnchor, activeCustomEnd, today]);
 
-  // One request covers the period, the period it is compared with, and (for a day) its week.
+  // One request covers the period and the period it is compared with. Outside the day view it also
+  // covers the event comparison window, so every event near a reported event day leaves the baseline.
+  const requestKey = `${range.start}|${range.end}|${previous.start}|${period}`;
+  const loaded = loadedKey === requestKey;
   const load = useCallback(async () => {
     const id = ++requestId.current;
-    setLoaded(false);
+    setError(false);
     try {
-      const week = periodRange("week", activeAnchor)!;
-      const from = [range.start, previous.start, period === "day" ? week.start : range.start].sort()[0];
-      const to = [range.end, period === "day" ? week.end : range.end].sort()[1];
-      const [result, periodEvents] = await Promise.all([listDays(from, to), listEvents(range.start, range.end)]);
-      if (id === requestId.current) { setDays(result); setEvents(periodEvents); setError(false); setLoaded(true); setLoadedAt(new Date()); }
+      const margin = period === "day" ? 0 : WINDOW_DAYS;
+      const from = addDays([range.start, previous.start].sort()[0], -margin);
+      const to = addDays(range.end, margin);
+      const [result, windowEvents] = await Promise.all([listDays(from, to), period === "day" ? Promise.resolve([]) : listEvents(from, to)]);
+      if (id === requestId.current) { setDays(result); setEvents(windowEvents); setLoadedKey(requestKey); setLoadedAt(new Date()); }
     } catch { if (id === requestId.current) setError(true); }
-  }, [range, previous, period, activeAnchor]);
-  useEffect(() => { if (anchor) void load(); }, [load, anchor]);
+  }, [range, previous, period, requestKey]);
+  useEffect(() => {
+    if (anchor) void load();
+    return () => { requestId.current++; };
+  }, [load, anchor]);
 
   const stats = useMemo(() => analyzeAggregates(days, period, activeAnchor, activeCustomEnd), [days, period, activeAnchor, activeCustomEnd]);
   const before = useMemo(() => analyzeAggregates(days, "custom", previous.start, previous.end), [days, previous]);
   // Highlights for the chosen period: the busiest event day, the busiest day and, for a year, the busiest month.
-  const bestEvent = useMemo(() => analyzeEventDays(events.filter((e) => e.date >= range.start && e.date <= range.end), days)
-    .eventDays.filter((day) => day.total > 0).sort((a, b) => b.total - a.total || b.date.localeCompare(a.date))[0] ?? null, [events, days, range]);
+  const periodEvents = useMemo(() => events.filter((e) => e.date >= range.start && e.date <= range.end), [events, range]);
+  const bestEvent = useMemo(() => analyzeEventDays(events, days).eventDays
+    .filter((day) => day.date >= range.start && day.date <= range.end && day.total > 0)
+    .sort((a, b) => b.total - a.total || b.date.localeCompare(a.date))[0] ?? null, [events, days, range]);
   const bestDay = stats.topDays.find((day) => day.total > 0) ?? null;
-  const bestDayEvents = bestDay ? events.filter((e) => e.date === bestDay.key) : [];
+  const bestDayEvents = bestDay ? periodEvents.filter((e) => e.date === bestDay.key) : [];
   const bestMonth = stats.unit === "month" ? stats.series.reduce<SeriesPoint | null>((best, month) => (month.total > (best?.total ?? 0) ? month : best), null) : null;
   const bestMonthDays = bestMonth ? stats.topDays.filter((day) => day.key.startsWith(bestMonth.key) && day.total > 0).length : 0;
   const chartPoints = useMemo(() => stats.series.map((item) => ({
@@ -165,7 +175,7 @@ export default function Statistics() {
   const change_ = before.total ? stats.total / before.total - 1 : null;
 
   const unitCaption = { hour: "Tag", day: "Tag", month: "Monat", year: "Jahr" }[stats.unit];
-  const currentDisplayTitle = rangeTitle(period, activeAnchor, activeCustomEnd);
+  const currentDisplayTitle = anchor ? rangeTitle(period, activeAnchor, activeCustomEnd) : "Zeitraum wird geladen …";
 
   async function handleDownload() {
     setDownloadError(false);
@@ -210,7 +220,7 @@ export default function Statistics() {
             disabled={!loaded || error || download.pending} aria-busy={download.pending} onClick={download.run}>
             <DownloadIcon />
           </button>
-          <span className="meta" title="Zeitpunkt, zu dem die Werte geladen wurden">{loaded && loadedAt ? `Stand ${loadedAt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : "Lädt …"}</span>
+          <span className="meta" title="Zeitpunkt, zu dem die Werte geladen wurden">{error ? "Nicht geladen" : loaded && loadedAt ? `Stand ${loadedAt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` : "Lädt …"}</span>
         </div>
       </header>
 
@@ -224,19 +234,19 @@ export default function Statistics() {
           <div className="period-custom-controls">
             <label className="period-custom-field">
               <span>Von</span>
-              <input type="date" value={customStart} max={customEnd || undefined}
-                onChange={(event) => { const value = event.target.value; if (!value) return; setCustomStart(value); if (customEnd && value > customEnd) setCustomEnd(value); }} />
+              <input type="date" value={customStart} min={MIN_DAY} max={customEnd || MAX_DAY}
+                onChange={(event) => { const value = event.target.value; if (!validInput(value)) return; setCustomStart(value); if (customEnd && value > customEnd) setCustomEnd(value); }} />
             </label>
             <label className="period-custom-field">
               <span>Bis</span>
-              <input type="date" value={customEnd} min={customStart || undefined}
-                onChange={(event) => { const value = event.target.value; if (!value) return; setCustomEnd(value); if (customStart && value < customStart) setCustomStart(value); }} />
+              <input type="date" value={customEnd} min={customStart || MIN_DAY} max={MAX_DAY}
+                onChange={(event) => { const value = event.target.value; if (!validInput(value)) return; setCustomEnd(value); if (customStart && value < customStart) setCustomStart(value); }} />
             </label>
           </div>
         ) : (
           <div className="period-controls">
             <button type="button" className="period-arrow" aria-label="Vorheriger Zeitraum" disabled={!anchor} onClick={() => setAnchor(shiftPeriod(period, anchor, -1))}>←</button>
-            <input type="date" aria-label="Datum im Zeitraum" value={anchor} onChange={(event) => { if (event.target.value) setAnchor(event.target.value); }} />
+            <input type="date" aria-label="Datum im Zeitraum" value={anchor} min={MIN_DAY} max={MAX_DAY} onChange={(event) => { if (validInput(event.target.value)) setAnchor(event.target.value); }} />
             <button type="button" className="period-arrow" aria-label="Nächster Zeitraum" disabled={!anchor} onClick={() => setAnchor(shiftPeriod(period, anchor, 1))}>→</button>
           </div>
         )}
@@ -285,7 +295,7 @@ export default function Statistics() {
                     value={bestEvent ? bestEvent.events.map((e) => e.title).join(" + ") : "Kein Event"}
                     detail={bestEvent
                       ? `${longDay(bestEvent.date)} · ${number.format(bestEvent.total)} Besuche${bestEvent.uplift !== null ? ` · ${change.format(bestEvent.uplift)} gegenüber einem normalen ${weekdayName(bestEvent.date)}` : ""}`
-                      : events.length ? "An den Event-Tagen wurden keine Besuche gezählt." : "In diesem Zeitraum ist kein Event eingetragen."} />
+                      : periodEvents.length ? "An den Event-Tagen wurden keine Besuche gezählt." : "In diesem Zeitraum ist kein Event eingetragen."} />
                   <Highlight label="Bester Tag"
                     value={bestDay ? longDay(bestDay.key) : "–"}
                     detail={bestDay ? `${number.format(bestDay.total)} Besuche · U15 ${number.format(bestDay.u15)}, Ü15 ${number.format(bestDay.o15)}${bestDayEvents.length ? ` · Event: ${bestDayEvents.map((e) => e.title).join(" + ")}` : ""}` : ""} />

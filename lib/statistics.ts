@@ -4,6 +4,8 @@ export type Period = "day" | "week" | "month" | "year" | "custom" | "all";
 export type SeriesPoint = { key: string; label: string; u15: number; o15: number; total: number };
 export const WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const hourFormatter = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", hourCycle: "h23" });
+const dayLabelFormatter = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", day: "2-digit", month: "2-digit" });
+const monthLabelFormatter = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", month: "short", year: "2-digit" });
 
 function calendarDate(day: string): Date {
   const date = new Date(`${day}T00:00:00Z`);
@@ -23,6 +25,7 @@ export function periodRange(period: Period, anchor: string, customEnd?: string):
   if (period === "custom") {
     const s = anchor || "2000-01-01";
     const e = customEnd || anchor || "2099-12-31";
+    calendarDate(s); calendarDate(e);
     return s <= e ? { start: s, end: e } : { start: e, end: s };
   }
   calendarDate(anchor);
@@ -96,7 +99,9 @@ export function analyzeEvents(events: WeightedEvent[], period: Period, anchor: s
   }
   for (const item of weekdays) item.average = item.days ? item.total / item.days : 0;
   const bestAverage = Math.max(0, ...weekdays.map((item) => item.average));
-  const bestHourCount = Math.max(0, ...hours.map((item) => item.total));
+  // Hour 0 holds visits entered later without a clock time; they count, but not in the hour chart.
+  const clockHours = hours.filter((_, hour) => hour !== BACKFILL_HOUR);
+  const bestHourCount = Math.max(0, ...clockHours.map((item) => item.total));
   const bestDayCount = Math.max(0, ...sortedDays.map((item) => item.total));
   const series = new Map<string, SeriesPoint>();
   const first = range?.start ?? sortedDays[0]?.key;
@@ -106,12 +111,12 @@ export function analyzeEvents(events: WeightedEvent[], period: Period, anchor: s
   let unit: "hour" | "day" | "month" | "year";
   if (period === "day") {
     unit = "hour";
-    hours.forEach((item) => series.set(item.key, { ...item }));
+    clockHours.forEach((item) => series.set(item.key, { ...item }));
   } else if (period === "week" || period === "month" || (period === "custom" && daySpan <= 35)) {
     unit = "day";
     if (first && last) {
       for (let day = first; day <= last; day = addDays(day, 1)) {
-        const label = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", day: "2-digit", month: "2-digit" }).format(calendarDate(day));
+        const label = dayLabelFormatter.format(calendarDate(day));
         series.set(day, point(day, label));
       }
     }
@@ -124,7 +129,7 @@ export function analyzeEvents(events: WeightedEvent[], period: Period, anchor: s
         const date = calendarDate(`${first.slice(0, 7)}-01`);
         while (date.getTime() <= calendarDate(last).getTime()) {
           const key = date.toISOString().slice(0, 7);
-          const label = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", month: "short", year: "2-digit" }).format(date);
+          const label = monthLabelFormatter.format(date);
           series.set(key, point(key, label));
           date.setUTCMonth(date.getUTCMonth() + 1);
         }
@@ -138,7 +143,6 @@ export function analyzeEvents(events: WeightedEvent[], period: Period, anchor: s
       if (item) increment(item, event);
     }
   }
-  // Hour 0 holds visits entered later without a clock time; they count, but not in the hour chart.
   const undated = { ...hours[BACKFILL_HOUR] };
   const topDays = [...sortedDays].sort((a, b) => b.total - a.total || b.key.localeCompare(a.key));
   const total = counts.u15 + counts.o15;
@@ -147,7 +151,7 @@ export function analyzeEvents(events: WeightedEvent[], period: Period, anchor: s
     average: days.size ? total / days.size : 0,
     weekdays, hours, undated, series: [...series.values()], unit,
     bestWeekdays: bestAverage ? weekdays.filter((item) => item.average === bestAverage) : [],
-    bestHours: bestHourCount ? hours.filter((item) => item.total === bestHourCount) : [],
+    bestHours: bestHourCount ? clockHours.filter((item) => item.total === bestHourCount) : [],
     bestDays: bestDayCount ? sortedDays.filter((item) => item.total === bestDayCount) : [],
     topDays,
   };

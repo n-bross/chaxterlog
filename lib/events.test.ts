@@ -75,3 +75,36 @@ test("parseEventImport auto-detects ICS vs text/csv", () => {
   assert.equal(textEvents.length, 1);
   assert.equal(textEvents[0].title, "Heiligabend");
 });
+
+test("normalizeDate rejects impossible dates, trailing junk and mixed formats", () => {
+  assert.equal(normalizeDate("2024-02-29"), "2024-02-29");
+  assert.equal(normalizeDate("29/02/2024"), "2024-02-29");
+  for (const value of ["2026-02-29", "31.04.2026", "31.02.2026", "2026-10-25oops", "2026-1025", "25.10/2026", "25.10.2026x", "1999-12-31"]) {
+    assert.equal(normalizeDate(value), null, value);
+  }
+});
+
+test("parseIcsContent ignores nested components, quoted colons, lowercase markers and keeps escaped backslashes", () => {
+  const ics = [
+    "begin:vcalendar",
+    "BEGIN:VEVENT",
+    "DTSTART;TZID=Europe/Berlin:20261025T180000",
+    'SUMMARY;ALTREP="https://example.com/title":Meeting',
+    "DESCRIPTION:C:\\\\new folder",
+    "BEGIN:VALARM",
+    "DESCRIPTION:Erinnerung",
+    "END:VALARM",
+    "END:VEVENT",
+    "end:vcalendar",
+  ].join("\r\n");
+  assert.deepEqual(parseEventImport(ics), [{ date: "2026-10-25", title: "Meeting", description: "C:\\new folder" }]);
+});
+
+test("parseTextOrCsvContent respects quoted fields and keeps dashes in plain-text titles", () => {
+  const events = parseTextOrCsvContent('2026-10-25,"Lunch, with Alex",Notes\n25.10.2026 - Planning - Phase 2\nText mentioning BEGIN:VEVENT here');
+  assert.deepEqual(events, [
+    { date: "2026-10-25", title: "Lunch, with Alex", description: "Notes" },
+    { date: "2026-10-25", title: "Planning - Phase 2" },
+  ]);
+  assert.equal(parseEventImport("24.12.2026; Notiz zu BEGIN:VEVENT").length, 1);
+});

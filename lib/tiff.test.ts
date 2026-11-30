@@ -27,6 +27,14 @@ test("TIFF declares RGB dimensions and preserves row-major pixels and alpha", ()
   assert.deepEqual([0, 2, 4].map((i) => view.getUint16(bits.value + i, true)), [8, 8, 8]);
   const pixels = tags.get(273)!.value;
   assert.equal(tags.get(279)?.value, 12);
+  // Baseline TIFF requires resolution fields, and tags must be in ascending order.
+  assert.deepEqual([...tags.keys()], [...tags.keys()].sort((a, b) => a - b));
+  for (const tag of [282, 283]) {
+    const resolution = tags.get(tag)!;
+    assert.equal(resolution.type, 5);
+    assert.deepEqual([view.getUint32(resolution.value, true), view.getUint32(resolution.value + 4, true)], [72, 1]);
+  }
+  assert.equal(tags.get(296)?.value, 2);
   assert.equal(view.getUint32(directory + 2 + count * 12, true), 0);
   assert.deepEqual([...bytes.slice(pixels)], [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
 });

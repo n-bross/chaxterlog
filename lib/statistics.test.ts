@@ -113,3 +113,16 @@ test("backfilled visits in hour 0 count in totals but are reported as undated", 
   assert.equal(stats.undated.total, 2);
   assert.equal(stats.undated.u15, 2);
 });
+
+test("visits without a clock time never win the best hour and stay out of the hour series", () => {
+  const backfill = { id: "b", timestamp: "2026-10-17T12:00:00Z", group: "u15" as const, weight: 9, day: "2026-10-17", hour: 0 };
+  const result = analyzeEvents([backfill, { ...backfill, id: "c", weight: 2, hour: 15 }], "day", "2026-10-17");
+  assert.equal(result.undated.total, 9);
+  assert.equal(result.total, 11);
+  assert.deepEqual(result.bestHours.map((item) => item.key), ["15"]);
+  assert.equal(result.series.some((item) => item.key === "0"), false);
+});
+
+test("custom ranges reject impossible endpoints", () => {
+  assert.throws(() => periodRange("custom", "2026-02-30", "2026-03-10"));
+});

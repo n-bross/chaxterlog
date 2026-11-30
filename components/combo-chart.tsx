@@ -38,7 +38,8 @@ export default function ComboChart({ points, label }: { points: ComboPoint[]; la
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
   const labelEvery = Math.max(1, Math.ceil(44 / Math.max(band, 1)));
   // Lines stop at today: days that have not happened yet are not zero visits.
-  const line = (group: "u15" | "o15") => points.filter((p) => !p.future).map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[group]).toFixed(1)}`).join("");
+  const line = (group: "u15" | "o15") => points.map((p, i) => ({ p, i })).filter(({ p }) => !p.future)
+    .map(({ p, i }, n) => `${n ? "L" : "M"}${x(i).toFixed(1)},${y(p[group]).toFixed(1)}`).join("");
   // Dots only where something was counted; closed days stay a quiet baseline.
   const marked = points.map((p, i) => i).filter((i) => band >= 14 && points[i].total > 0);
   const signature = useMemo(() => points.map((p) => `${p.key}:${p.total}`).join("|"), [points]);
@@ -49,7 +50,9 @@ export default function ComboChart({ points, label }: { points: ComboPoint[]; la
     const index = Math.floor((clientX - rect.left - PAD.left) / band);
     setActive(index >= 0 && index < points.length ? index : null);
   }
-  const current = active === null ? null : points[active];
+  // The series can shrink while a column is selected; a stale index selects nothing.
+  const selected = active !== null && active < points.length ? active : null;
+  const current = selected === null ? null : points[selected];
 
   return (
     <figure className="combo-chart" aria-label={label}>
@@ -68,7 +71,7 @@ export default function ComboChart({ points, label }: { points: ComboPoint[]; la
                 <text className="combo-axis" x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end">{number.format(t)}</text>
               </g>
             ))}
-            {active !== null && <rect className="combo-hover" x={PAD.left + band * active} y={PAD.top} width={band} height={plotH} rx={4} />}
+            {selected !== null && <rect className="combo-hover" x={PAD.left + band * selected} y={PAD.top} width={band} height={plotH} rx={4} />}
             <g key={signature} className="combo-bars">
               {points.map((p, i) => {
                 const h = (p.total / top) * plotH;
@@ -81,7 +84,7 @@ export default function ComboChart({ points, label }: { points: ComboPoint[]; la
             <g key={`lines-${signature}`}>
               <path className="combo-line line-u15" d={line("u15")} pathLength={1} />
               <path className="combo-line line-o15" d={line("o15")} pathLength={1} />
-              {(active !== null && !marked.includes(active) ? [...marked, active] : marked).map((i) => (
+              {(selected !== null && !current?.future && !marked.includes(selected) ? [...marked, selected] : marked).map((i) => (
                 <g key={i} className="combo-markers">
                   <circle className="dot-u15" cx={x(i)} cy={y(points[i].u15)} r={4} />
                   <circle className="dot-o15" cx={x(i)} cy={y(points[i].o15)} r={4} />
@@ -94,18 +97,22 @@ export default function ComboChart({ points, label }: { points: ComboPoint[]; la
           </svg>
         )}
         {current && (
-          <div className="combo-tooltip" role="status" style={{ left: Math.min(Math.max(x(active!), 80), width - 80), top: Math.max(y(current.total) - 8, 56) }}>
+          <div className="combo-tooltip" role="status" style={{ left: Math.min(Math.max(x(selected!), 80), width - 80), top: Math.max(y(current.total) - 8, 56) }}>
             <strong>{current.title}</strong>
-            <span><i className="key-bar" />Gesamt <b>{number.format(current.total)}</b></span>
-            <span><i className="key-line key-u15" />U15 <b>{number.format(current.u15)}</b></span>
-            <span><i className="key-line key-o15" />Ü15 <b>{number.format(current.o15)}</b></span>
+            {current.future ? <span>Noch keine Daten</span> : <>
+              <span><i className="key-bar" />Gesamt <b>{number.format(current.total)}</b></span>
+              <span><i className="key-line key-u15" />U15 <b>{number.format(current.u15)}</b></span>
+              <span><i className="key-line key-o15" />Ü15 <b>{number.format(current.o15)}</b></span>
+            </>}
           </div>
         )}
       </div>
       <table className="sr-only">
         <caption>{label}</caption>
         <thead><tr><th scope="col">Zeitraum</th><th scope="col">Gesamt</th><th scope="col">U15</th><th scope="col">Ü15</th></tr></thead>
-        <tbody>{points.map((p) => <tr key={p.key}><th scope="row">{p.title}</th><td>{p.total}</td><td>{p.u15}</td><td>{p.o15}</td></tr>)}</tbody>
+        <tbody>{points.map((p) => <tr key={p.key}><th scope="row">{p.title}</th>{p.future
+          ? <td colSpan={3}>noch keine Daten</td>
+          : <><td>{p.total}</td><td>{p.u15}</td><td>{p.o15}</td></>}</tr>)}</tbody>
       </table>
     </figure>
   );

@@ -20,7 +20,7 @@ function Uplift({ value }: { value: number | null }) {
 export default function EventPerformance({ events, days, onSelectDay }: {
   events: ChaxterEvent[];
   days: { date: string; u15: number; o15: number }[];
-  onSelectDay?: (date: string) => void;
+  onSelectDay: (date: string) => void;
 }) {
   const { eventDays, compared, averageUplift, best } = useMemo(() => analyzeEventDays(events, days), [events, days]);
 
@@ -32,7 +32,7 @@ export default function EventPerformance({ events, days, onSelectDay }: {
   return (
     <section className="event-performance-section" aria-label="Event-Auswertung">
       <p className="analytics-note">
-        Jeder Event-Tag wird mit normalen Tagen desselben Wochentags verglichen (ohne Event, geöffnet, bis zu acht Wochen davor oder danach).
+        Jeder Event-Tag wird mit normalen Tagen desselben Wochentags verglichen (ohne Event, mit erfassten Besuchen, bis zu acht Wochen davor oder danach).
         Besuche lassen sich keinem einzelnen Event zuordnen; mehrere Events an einem Tag teilen sich dessen Besucher.
       </p>
 
@@ -60,7 +60,7 @@ export default function EventPerformance({ events, days, onSelectDay }: {
           <ol className="event-day-list">
             {past.map((day) => (
               <li key={day.date}>
-                <button type="button" className="event-day-row" onClick={() => onSelectDay?.(day.date)} title="Diesen Tag in der Statistik anzeigen">
+                <button type="button" className="event-day-row" onClick={() => onSelectDay(day.date)} title="Diesen Tag in der Statistik anzeigen">
                   <span className="event-day-main">
                     <strong>{titles(day)}</strong>
                     <span>{dayLabel(day.date)}</span>
