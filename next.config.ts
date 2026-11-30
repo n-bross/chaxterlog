@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 // No credentials belong in `env`: Next.js includes these values in browser bundles.
 const version = process.env.VERCEL_DEPLOYMENT_ID ?? (process.env.NODE_ENV === "production" ? randomUUID() : "development");
 // The shortcut API runs as Convex HTTP actions; this keeps its public address on the app's own domain.
-const convexSiteUrl = process.env.NEXT_PUBLIC_CONVEX_SITE_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\.convex\.cloud$/, ".convex.site");
+const convexSiteUrl = (process.env.NEXT_PUBLIC_CONVEX_SITE_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\/+$/, "").replace(/\.convex\.cloud$/, ".convex.site"))?.replace(/\/+$/, "");
 const config: NextConfig = {
   env: { NEXT_PUBLIC_APP_VERSION: version },
   async rewrites() {

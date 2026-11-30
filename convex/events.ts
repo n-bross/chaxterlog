@@ -12,10 +12,12 @@ export const save = mutation({ args: { events: v.array(v.object({ id: v.optional
   const actor = await requireActor(ctx);
   if (!events.length || events.length > 100) throw new ConvexError("Maximal 100 Events pro Stapel.");
   for (const e of events) {
-    if (!validDay(e.date) || !e.title.trim() || e.title.length > 200 || (e.description?.length ?? 0) > 1000) throw new ConvexError("Ungültiges Event.");
-    const old = e.id ? await ctx.db.query("events").withIndex("uuid", (q) => q.eq("id", e.id!)).unique() : null;
+    if (!validDay(e.date) || e.date < "2000-01-01" || e.date > "2100-12-31" || !e.title.trim() || e.title.length > 200 || (e.description?.length ?? 0) > 1000) throw new ConvexError("Ungültiges Event.");
+    const old = e.id !== undefined ? await ctx.db.query("events").withIndex("uuid", (q) => q.eq("id", e.id!)).unique() : null;
+    // An ID means "update"; if that event was deleted meanwhile, saving must not quietly recreate it.
+    if (e.id !== undefined && !old) throw new ConvexError("Dieses Event wurde inzwischen gelöscht.");
     if (old) await ctx.db.patch(old._id, { date: e.date, title: e.title.trim(), description: e.description ?? "" });
-    else await ctx.db.insert("events", { ...e, id: e.id ?? crypto.randomUUID(), title: e.title.trim(), createdAt: new Date().toISOString(), createdBy: actor.username });
+    else await ctx.db.insert("events", { ...e, id: crypto.randomUUID(), title: e.title.trim(), createdAt: new Date().toISOString(), createdBy: actor.username });
   }
   return null;
 } });

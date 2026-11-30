@@ -106,6 +106,18 @@ describe("Besuche hochladen", () => {
     await expect(ben.as.mutation(api.visits.upload, { records: [click("a", "u15", anna.id)] })).rejects.toThrow("anderen Benutzer");
   });
 
+  test("Korrekturen mit unmöglichem Zeitpunkt oder fremder UUID werden abgelehnt", async () => {
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    // An order outside the Date range would make `live` throw for everyone on that day.
+    await expect(staff.as.mutation(api.visits.upload, { records: [click("far", "u15", staff.id, { cancelled: true, corrections: [{ ...undo("far-undo"), order: 1e20 }] })] })).rejects.toThrow("Ungültige Korrektur");
+    await expect(staff.as.mutation(api.visits.upload, { records: [click("old", "u15", staff.id, { cancelled: true, corrections: [{ ...undo("old-undo"), timestamp: "1990-01-01T10:00:00.000Z" }] })] })).rejects.toThrow("Ungültige Korrektur");
+    await staff.as.mutation(api.visits.upload, { records: [click("a", "u15", staff.id, { cancelled: true, corrections: [undo("shared")] })] });
+    await expect(staff.as.mutation(api.visits.upload, { records: [click("b", "u15", staff.id, { cancelled: true, corrections: [undo("shared")] })] })).rejects.toThrow("Ungültige Korrektur");
+    expect((await staff.as.query(api.visits.live, { date: day })).u15).toBe(0);
+    expect(await t.run((ctx) => ctx.db.query("visits").collect())).toHaveLength(1);
+  });
+
   test("zu große oder ungültige Stapel werden abgelehnt", async () => {
     const t = setup();
     const staff = await signIn(t, "anna");
@@ -212,6 +224,14 @@ describe("Kurzbefehl-API", () => {
     await send(t, "/api/v1/visit", token, { group: "u15", id });
     const again = await (await send(t, "/api/v1/visit", token, { group: "u15", id })).json();
     expect(again.u15).toBe(1);
+    // Reusing the ID for the other group, or sending an empty ID, is rejected instead of silently counting nothing.
+    const reused = await send(t, "/api/v1/visit", token, { group: "o15", id });
+    expect(reused.status).toBe(400);
+    expect((await reused.json()).text).toContain("Klick-ID");
+    expect((await send(t, "/api/v1/visit", token, { group: "u15", id: "" })).status).toBe(400);
+    expect((await send(t, "/api/v1/undo", token, { group: null })).status).toBe(400);
+    expect((await (await send(t, "/api/v1/undo", token, { group: 5 })).json()).text).toContain("Gruppe");
+    expect((await staff.as.query(api.visits.live, { date: again.date })).u15).toBe(1);
   });
 
   test("Rückgängig betrifft nie Klicks anderer Mitarbeiter", async () => {
@@ -249,5 +269,18 @@ describe("Kurzbefehl-API", () => {
     const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
     await t.mutation(components.betterAuth.adapter.updateOne, { input: { model: "user", where: [{ field: "_id", value: anna.id }], update: { banned: true } } });
     expect((await send(t, "/api/v1/visit", token, { group: "u15" })).status).toBe(401);
+  });
+});
+
+describe("Events", () => {
+  test("Speichern eines inzwischen gelöschten Events legt es nicht neu an", async () => {
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    await staff.as.mutation(api.events.save, { events: [{ date: day, title: "Herbstfest" }] });
+    const [event] = (await staff.as.query(api.events.list, { paginationOpts: { cursor: null, numItems: 10 } })).page;
+    await staff.as.mutation(api.events.remove, { id: event.id });
+    await expect(staff.as.mutation(api.events.save, { events: [{ id: event.id, date: day, title: "Herbstfest 2" }] })).rejects.toThrow("gelöscht");
+    await expect(staff.as.mutation(api.events.save, { events: [{ id: "", date: day, title: "Leer" }] })).rejects.toThrow("gelöscht");
+    expect((await staff.as.query(api.events.list, { paginationOpts: { cursor: null, numItems: 10 } })).page).toEqual([]);
   });
 });

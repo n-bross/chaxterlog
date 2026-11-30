@@ -1,6 +1,6 @@
 import { httpRouter } from "convex/server";
 import { ConvexError } from "convex/values";
-import { httpAction } from "./_generated/server";
+import { httpAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { authComponent, createAuth } from "./auth";
 import { sha256 } from "./apiTokens";
@@ -35,42 +35,54 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
   } catch { return null; }
 }
 
+// undefined = not supplied, null = supplied but invalid.
 function parseGroup(value: unknown) {
-  if (typeof value !== "string") return undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") return null;
   const key = value.trim().toLowerCase();
-  return key === "u15" ? "u15" as const : ["o15", "ü15", "ue15"].includes(key) ? "o15" as const : null;
+  if (key === "u15") return "u15" as const;
+  if (["o15", "ü15", "ue15"].includes(key)) return "o15" as const;
+  return null;
+}
+const groupInput = (request: Request, body: Record<string, unknown>) => "group" in body ? body.group : new URL(request.url).searchParams.get("group") ?? undefined;
+
+// Expected errors become 400s, unexpected ones a generic 500; both keep the `text` response format.
+function handle(run: (ctx: ActionCtx, request: Request) => Promise<Response>) {
+  return httpAction(async (ctx, request) => {
+    try { return await run(ctx, request); } catch (error) {
+      if (error instanceof ConvexError) return fail(request, 400, String(error.data));
+      console.error(error);
+      return fail(request, 500, "Serverfehler. Bitte später erneut versuchen.");
+    }
+  });
 }
 
-http.route({ path: "/api/v1/today", method: "GET", handler: httpAction(async (ctx, request) => {
+http.route({ path: "/api/v1/today", method: "GET", handler: handle(async (ctx, request) => {
   const hash = await tokenHash(request, true);
   if (!hash) return unauthorized(request);
   const result = await ctx.runQuery(internal.apiTokens.today, { tokenHash: hash, date: dayKey() });
   return result ? reply(request, 200, result) : unauthorized(request);
 }) });
 
-http.route({ path: "/api/v1/visit", method: "POST", handler: httpAction(async (ctx, request) => {
+http.route({ path: "/api/v1/visit", method: "POST", handler: handle(async (ctx, request) => {
   const hash = await tokenHash(request, false);
   if (!hash) return unauthorized(request);
   const body = await readBody(request);
   if (!body) return fail(request, 400, "Ungültiger JSON-Inhalt.");
-  const group = parseGroup(body.group ?? new URL(request.url).searchParams.get("group"));
+  const group = parseGroup(groupInput(request, body));
   if (!group) return fail(request, 400, "Gruppe fehlt: \"u15\" oder \"o15\" angeben.");
   if (body.id !== undefined && typeof body.id !== "string") return fail(request, 400, "Ungültige Klick-ID.");
-  try {
-    const result = await ctx.runMutation(internal.apiTokens.count, { tokenHash: hash, group, ...(body.id ? { id: body.id as string } : {}) });
-    return result ? reply(request, 200, result) : unauthorized(request);
-  } catch (error) {
-    if (error instanceof ConvexError) return fail(request, 400, String(error.data));
-    throw error;
-  }
+  // Forward every supplied ID, also "", so the mutation rejects it instead of counting under a fresh ID.
+  const result = await ctx.runMutation(internal.apiTokens.count, { tokenHash: hash, group, ...(typeof body.id === "string" ? { id: body.id } : {}) });
+  return result ? reply(request, 200, result) : unauthorized(request);
 }) });
 
-http.route({ path: "/api/v1/undo", method: "POST", handler: httpAction(async (ctx, request) => {
+http.route({ path: "/api/v1/undo", method: "POST", handler: handle(async (ctx, request) => {
   const hash = await tokenHash(request, false);
   if (!hash) return unauthorized(request);
   const body = await readBody(request);
   if (!body) return fail(request, 400, "Ungültiger JSON-Inhalt.");
-  const group = parseGroup(body.group ?? new URL(request.url).searchParams.get("group") ?? undefined);
+  const group = parseGroup(groupInput(request, body));
   if (group === null) return fail(request, 400, "Gruppe muss \"u15\" oder \"o15\" sein.");
   const result = await ctx.runMutation(internal.apiTokens.undo, { tokenHash: hash, ...(group ? { group } : {}) });
   return result ? reply(request, 200, result) : unauthorized(request);

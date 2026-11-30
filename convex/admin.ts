@@ -11,7 +11,7 @@ import { revokeAllTokens } from "./apiTokens";
 // Better Auth errors are plain errors, which production Convex hides; translate them for the admin.
 async function authCall(run: () => Promise<unknown>, fallback: string) {
   try { await run(); } catch (error) {
-    const code = String((error as { body?: { code?: unknown } }).body?.code ?? "");
+    const code = String((error as { body?: { code?: unknown } } | null)?.body?.code ?? "");
     throw new ConvexError(/USERNAME|ALREADY_EXISTS|ALREADY_TAKEN/.test(code) ? "Dieser Benutzername ist bereits vergeben." : fallback);
   }
 }
@@ -73,7 +73,14 @@ export const deleteEntries = action({ args: { userId: v.string(), from: v.string
   catch { throw new ConvexError("Das Passwort stimmt nicht. Es wurde nichts gelöscht."); }
   let deleted = 0;
   for (;;) {
-    const batch: { deleted: number; done: boolean } = await ctx.runMutation(internal.admin.deleteEntriesBatch, { userId: args.userId, from: args.from, to: args.to });
+    let batch: { deleted: number; done: boolean };
+    try { batch = await ctx.runMutation(internal.admin.deleteEntriesBatch, { userId: args.userId, from: args.from, to: args.to }); }
+    catch (error) {
+      // Earlier batches are already committed; repeating the deletion safely removes the rest.
+      if (!deleted) throw error;
+      console.error("deleteEntries aborted", error);
+      throw new ConvexError(`Abgebrochen nach ${deleted} gelöschten Einträgen. Bitte erneut löschen, um den Rest zu entfernen.`);
+    }
     deleted += batch.deleted;
     if (batch.done) return { deleted };
   }

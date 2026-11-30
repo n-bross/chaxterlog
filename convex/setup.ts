@@ -16,7 +16,9 @@ export const complete = mutation({ args: { token: v.string(), password: v.string
   const setup = await ctx.db.query("setup").withIndex("key", (q) => q.eq("key", "admin")).unique();
   if (!setup || setup.completed || setup.expiresAt < Date.now() || setup.tokenHash !== await hash(token)) throw new ConvexError("Einrichtungslink ungültig, abgelaufen oder bereits verwendet.");
   if (await ctx.runQuery(components.betterAuth.management.hasAdmin, {})) throw new ConvexError("Admin bereits eingerichtet.");
-  await createAuth(ctx).api.createUser({ body: { email: `${crypto.randomUUID()}@chaxter.invalid`, name: "admin", password, role: "admin", data: { username: "admin", displayUsername: "admin" } } });
+  // Better Auth errors are plain errors, which production Convex hides; give the operator a readable one.
+  try { await createAuth(ctx).api.createUser({ body: { email: `${crypto.randomUUID()}@chaxter.invalid`, name: "admin", password, role: "admin", data: { username: "admin", displayUsername: "admin" } } }); }
+  catch (error) { console.error(error); throw new ConvexError("Admin-Zugang konnte nicht angelegt werden. Bitte erneut versuchen."); }
   await ctx.db.patch(setup._id, { completed: true, tokenHash: "" });
   return null;
 } });

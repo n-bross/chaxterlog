@@ -10,6 +10,8 @@ import { redoId } from "../lib/corrections";
 import { updateAggregate } from "../lib/aggregation";
 import { validDay } from "../lib/export";
 
+const supportedDay = (date: string) => validDay(date) && date >= "2000-01-01" && date <= "2100-12-31";
+
 export async function visitRecord(ctx: QueryCtx, visit: Doc<"visits">) {
   const device = visit.deviceId ? await ctx.db.get(visit.deviceId) : null;
   return { id: visit.id, group: visit.group, timestamp: visit.timestamp, order: visit.order, cancelled: visit.cancelled, legacy: visit.legacy, ...(visit.redoOf ? { redoOf: visit.redoOf } : {}), ...(visit.userId ? { userId: visit.userId, username: visit.username } : {}), ...(device ? { deviceId: device.id, deviceName: visit.deviceName, platform: device.platform } : {}) };
@@ -45,7 +47,9 @@ export async function applyRecords(ctx: MutationCtx, actor: { id: string; userna
     const isNew = !old;
     let newAction = false;
     const date = old?.date ?? dayKey(new Date(event.timestamp));
-    if (!validDay(date) || date < "2000-01-01" || date > "2100-12-31") throw new ConvexError("Ungültiger Besuchszeitpunkt.");
+    if (!supportedDay(date)) throw new ConvexError("Ungültiger Besuchszeitpunkt.");
+    // Correction orders become ISO timestamps in `live`; out-of-range values would break that query for everyone.
+    if ((event.corrections ?? []).some((c) => !supportedDay(dayKey(new Date(c.timestamp))) || !Number.isFinite(new Date(c.order ?? Date.parse(c.timestamp)).getTime()))) throw new ConvexError("Ungültige Korrektur.");
     if (!old && event.redoOf) {
       const original = await ctx.db.query("visits").withIndex("uuid", (q) => q.eq("id", event.redoOf!)).unique();
       if (!original?.cancelled || event.id !== redoId(original.id) || original.timestamp !== event.timestamp || original.group !== event.group) throw new ConvexError("Redo benötigt den stornierten Ursprung.");
@@ -65,7 +69,11 @@ export async function applyRecords(ctx: MutationCtx, actor: { id: string; userna
     } else if (!old.cancelled && cancelled) await ctx.db.patch(old._id, { cancelled, redoAvailable: !child, undoOrder, ...cancelFields });
     for (const action of event.corrections ?? []) {
       const exists = await ctx.db.query("corrections").withIndex("uuid", (q) => q.eq("id", action.id)).unique();
-      if (exists) continue;
+      if (exists) {
+        // A retry carries the same correction for the same visit; anything else is a conflicting UUID.
+        if (exists.visitId !== old._id || exists.kind !== action.kind) throw new ConvexError("Ungültige Korrektur.");
+        continue;
+      }
       if ((action.kind === "redo" && !old.redoOf) || (action.kind === "undo" && !cancelled)) throw new ConvexError("Ungültige Korrektur.");
       const actionDevice = action.deviceId ? await touchDevice(ctx, { id: action.deviceId, name: action.deviceName ?? "Unbenannt", platform: action.platform ?? "Unbekannt" }, actor.username) : undefined;
       newAction = true;

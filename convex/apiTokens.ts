@@ -82,6 +82,9 @@ export const count = internalMutation({ args: { tokenHash: v.string(), group, id
   const { token, actor } = found;
   // A client-chosen ID makes a retried request count once.
   if (args.id !== undefined && !isUuid(args.id)) throw new ConvexError("Ungültige Klick-ID.");
+  // A retry must repeat the same click; reusing its ID for another group or account would silently count nothing.
+  const previous = args.id === undefined ? null : await ctx.db.query("visits").withIndex("uuid", (q) => q.eq("id", args.id!)).unique();
+  if (previous && (previous.group !== args.group || previous.userId !== actor.id)) throw new ConvexError("Diese Klick-ID wurde schon für einen anderen Klick verwendet.");
   const now = new Date();
   const [ack] = await applyRecords(ctx, actor, [{ id: args.id ?? crypto.randomUUID(), group: args.group, timestamp: now.toISOString(), order: now.getTime(), cancelled: false, userId: actor.id, username: actor.username, deviceId: token.deviceId, deviceName: token.name, platform: PLATFORM }]);
   await ctx.db.patch(token._id, { lastUsedAt: now.getTime() });
