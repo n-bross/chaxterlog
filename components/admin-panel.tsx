@@ -16,17 +16,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 // Individual clicks and corrections load only while this section is open.
-function ActivitySection() {
+function ActivitySection({ refresh }: { refresh: number }) {
   const [open, setOpen] = useState<readonly string[]>([]);
   const [from, setFrom] = useState(() => addDays(dayKey(), -6));
   const [to, setTo] = useState(() => dayKey());
   const content = (
     <div className="accordion-content">
       <div className="form-row">
-        <label>Von<input type="date" value={from} max={to} onChange={(event) => { if (event.target.value) setFrom(event.target.value); }} /></label>
-        <label>Bis<input type="date" value={to} min={from} onChange={(event) => { if (event.target.value) setTo(event.target.value); }} /></label>
+        <label>Von<input type="date" value={from} max={to} onChange={(event) => { const value = event.target.value; if (value && value <= to) setFrom(value); }} /></label>
+        <label>Bis<input type="date" value={to} min={from} onChange={(event) => { const value = event.target.value; if (value && value >= from) setTo(value); }} /></label>
       </div>
-      <RemoteActivity range={{ start: from, end: to }} />
+      <RemoteActivity range={{ start: from, end: to }} refresh={refresh} />
     </div>
   );
   return <Accordion headingLevel={2} maxPanelHeight={100000} open={open} onOpenChange={setOpen}
@@ -61,6 +61,12 @@ type Overview = {
   reports?: SupportReport[];
 };
 
+// The server caps every admin list at 50 per page (convex/admin.ts).
+const PAGE_SIZE = 50;
+type ListKind = "users" | "devices" | "reports";
+const LIST_QUERY = { users: api.admin.users, devices: api.admin.devices, reports: api.admin.reports } as const;
+const fetchPage = (kind: ListKind, cursor: string | null) => convex.query(LIST_QUERY[kind], { paginationOpts: { cursor, numItems: PAGE_SIZE } });
+
 const date = (value: string) =>
   new Date(value).toLocaleString("de-DE", {
     timeZone: "Europe/Berlin",
@@ -79,14 +85,14 @@ export default function AdminPanel() {
   const [createUsername, setCreateUsername] = useState("");
   const [resetPassword, setResetPassword] = useState("");
   const [entriesUser, setEntriesUser] = useState<User | null>(null);
+  const [activityRefresh, setActivityRefresh] = useState(0);
 
   const load = useCallback(async () => {
     try {
-      const paginationOpts = { cursor: null, numItems: 50 };
       const [users, devices, reports] = await Promise.all([
-        convex.query(api.admin.users, { paginationOpts }),
-        convex.query(api.admin.devices, { paginationOpts }),
-        convex.query(api.admin.reports, { paginationOpts }),
+        convex.query(api.admin.users, { paginationOpts: { cursor: null, numItems: PAGE_SIZE } }),
+        convex.query(api.admin.devices, { paginationOpts: { cursor: null, numItems: PAGE_SIZE } }),
+        convex.query(api.admin.reports, { paginationOpts: { cursor: null, numItems: PAGE_SIZE } }),
       ]);
       setData({ users: users.page, devices: devices.page, reports: reports.page, cursors: { users: users.isDone ? null : users.continueCursor, devices: devices.isDone ? null : devices.continueCursor, reports: reports.isDone ? null : reports.continueCursor } });
       setError("");
@@ -119,12 +125,11 @@ export default function AdminPanel() {
     };
   }, []);
 
-  async function more(kind: "users" | "devices" | "reports") {
+  async function more(kind: ListKind) {
     if (!data?.cursors[kind]) return;
     setBusy(true);
     try {
-      const paginationOpts = { cursor: data.cursors[kind], numItems: 50 };
-      const page = kind === "users" ? await convex.query(api.admin.users, { paginationOpts }) : kind === "devices" ? await convex.query(api.admin.devices, { paginationOpts }) : await convex.query(api.admin.reports, { paginationOpts });
+      const page = await fetchPage(kind, data.cursors[kind]);
       setData({ ...data, [kind]: [...(data[kind] ?? []), ...page.page], cursors: { ...data.cursors, [kind]: page.isDone ? null : page.continueCursor } });
     } catch { setMessage("Weitere Einträge konnten nicht geladen werden."); }
     finally { setBusy(false); }
@@ -136,7 +141,11 @@ export default function AdminPanel() {
     try {
       await convex.mutation(api.admin.change, { action: String(body.action), ...(typeof body.username === "string" ? { username: body.username } : {}), ...(typeof body.password === "string" ? { password: body.password } : {}), ...(typeof body.userId === "string" ? { userId: body.userId } : {}) });
       setMessage("Änderung gespeichert.");
-      await load();
+      // Only the user list changes; reports and devices keep their loaded pages.
+      try {
+        const users = await convex.query(api.admin.users, { paginationOpts: { cursor: null, numItems: PAGE_SIZE } });
+        setData((current) => current && { ...current, users: users.page, cursors: { ...current.cursors, users: users.isDone ? null : users.continueCursor } });
+      } catch { setError("Mitarbeiterliste konnte nicht aktualisiert werden. Bitte Seite neu laden."); }
       return true;
     } catch (error) {
       setMessage(errorMessage(error, "Änderung fehlgeschlagen. Bitte Verbindung prüfen."));
@@ -152,7 +161,13 @@ export default function AdminPanel() {
     try {
       await convex.mutation(api.support.change, { action, reportId: report.id as Id<"support">, resolved: !report.resolved });
       setMessage(action === "delete" ? "Meldung gelöscht." : "Status aktualisiert.");
-      await load();
+      // Update the row in place so reports from "Weitere Meldungen laden" stay visible.
+      setData((current) => current && {
+        ...current,
+        reports: action === "delete"
+          ? current.reports?.filter((item) => item.id !== report.id)
+          : current.reports?.map((item) => item.id === report.id ? { ...item, resolved: !report.resolved } : item),
+      });
     } catch (err) {
       setMessage(errorMessage(err, "Änderung fehlgeschlagen. Bitte Verbindung prüfen."));
     } finally {
@@ -188,7 +203,13 @@ export default function AdminPanel() {
     }
   }
 
+  // Counted over loaded reports only; with more pages there may be further open ones.
   const openReportsCount = data?.reports?.filter((r) => !r.resolved).length ?? 0;
+  const moreReports = !!data?.cursors.reports;
+  let reportsSummary = "Keine offenen Problemmeldungen";
+  if (openReportsCount > 0) reportsSummary = `${openReportsCount}${moreReports ? "+" : ""} offene ${openReportsCount === 1 && !moreReports ? "Meldung" : "Meldungen"} von Geräten`;
+  else if (moreReports) reportsSummary = "Keine offenen Meldungen unter den neuesten; ältere über „Weitere Meldungen laden“";
+  else if (!data) reportsSummary = error ? "Meldungen nicht verfügbar" : "Meldungen werden geladen …";
   const nonAdminUsers = data?.users.filter((user) => user.role !== "admin") ?? [];
   // No preselected user: resetting the wrong colleague's password must be a deliberate choice.
   const effectiveResetUserId = nonAdminUsers.some((user) => user.id === resetUserId) ? resetUserId : "";
@@ -215,14 +236,11 @@ export default function AdminPanel() {
       {/* Support & Diagnosemeldungen */}
       <AccordionSection
         title="Support & Diagnosemeldungen"
-        description={
-          openReportsCount > 0
-            ? `${openReportsCount} offene ${openReportsCount === 1 ? "Meldung" : "Meldungen"} von Geräten`
-            : "Keine offenen Problemmeldungen"
-        }
-        meta={openReportsCount > 0 ? `${openReportsCount} offen` : undefined}
+        description={reportsSummary}
+        meta={openReportsCount > 0 ? `${openReportsCount}${moreReports ? "+" : ""} offen` : undefined}
       >
-        {(!data?.reports || data.reports.length === 0) ? (
+        {!data && <p className="muted">{error ? "Meldungen konnten nicht geladen werden." : "Meldungen werden geladen …"}</p>}
+        {data && ((!data.reports || data.reports.length === 0) ? (
           <p className="muted">Bisher wurden keine Diagnoseberichte übermittelt.</p>
         ) : (
           <div className="report-list">
@@ -306,7 +324,7 @@ export default function AdminPanel() {
               );
             })}
           </div>
-        )}
+        ))}
         {data?.cursors.reports && <button className="secondary-button load-more" disabled={busy} onClick={() => more("reports")}>Weitere Meldungen laden</button>}
       </AccordionSection>
 
@@ -431,8 +449,8 @@ export default function AdminPanel() {
         )}
       </AccordionSection>
 
-      <ActivitySection />
-      <DeleteEntriesDialog user={entriesUser} onClose={() => setEntriesUser(null)} onDone={(text) => { setEntriesUser(null); setMessage(text); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+      <ActivitySection refresh={activityRefresh} />
+      <DeleteEntriesDialog user={entriesUser} onClose={() => setEntriesUser(null)} onDone={(text) => { setEntriesUser(null); setMessage(text); setActivityRefresh((value) => value + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
 
       <AccordionSection title="Geräte / Browserinstallationen" description="Gerätenamen und letzte Aktivität im Überblick">
         <p className="muted">

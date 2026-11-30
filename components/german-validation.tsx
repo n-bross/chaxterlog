@@ -21,26 +21,44 @@ function message(field: Field) {
   if (validity.patternMismatch) return hint(field) || "Ungültiges Format.";
   if (validity.rangeUnderflow && input) return `Frühestens ${input.min}.`;
   if (validity.rangeOverflow && input) return `Spätestens ${input.max}.`;
+  if (validity.stepMismatch && input) return input.step && input.step !== "any" ? `Bitte in Schritten von ${input.step} eingeben.` : "Ungültiger Wert.";
   if (validity.typeMismatch || validity.badInput) return "Ungültige Eingabe.";
   return "";
 }
 
 // Native validation bubbles follow the browser language; the app is German throughout.
+// Only messages set here are cleared again; a field's own business validation stays untouched.
 export default function GermanValidation() {
   useEffect(() => {
+    const owned = new WeakMap<Field, string>();
+    const release = (field: Field) => {
+      if (owned.has(field) && field.validationMessage === owned.get(field)) field.setCustomValidity("");
+      owned.delete(field);
+    };
     const invalid = (event: Event) => {
       if (!isField(event.target)) return;
-      event.target.setCustomValidity("");
-      event.target.setCustomValidity(message(event.target));
+      const field = event.target;
+      if (field.validity.customError && !owned.has(field)) return;
+      release(field);
+      const text = message(field);
+      if (!text) return;
+      field.setCustomValidity(text);
+      owned.set(field, field.validationMessage);
     };
-    const reset = (event: Event) => { if (isField(event.target)) event.target.setCustomValidity(""); };
+    const reset = (event: Event) => {
+      if (isField(event.target)) release(event.target);
+      // form.reset() changes values without input events.
+      else if (event.target instanceof HTMLFormElement) Array.from(event.target.elements).filter(isField).forEach(release);
+    };
     document.addEventListener("invalid", invalid, true);
     document.addEventListener("input", reset, true);
     document.addEventListener("change", reset, true);
+    document.addEventListener("reset", reset, true);
     return () => {
       document.removeEventListener("invalid", invalid, true);
       document.removeEventListener("input", reset, true);
       document.removeEventListener("change", reset, true);
+      document.removeEventListener("reset", reset, true);
     };
   }, []);
   return null;

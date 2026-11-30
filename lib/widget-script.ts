@@ -18,18 +18,31 @@ async function call(path, method, body) {
   request.timeoutInterval = 10;
   request.headers = { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" };
   if (body) request.body = JSON.stringify(body);
-  try { return await request.loadJSON(); } catch (error) { return { error: "Keine Verbindung", text: "Keine Verbindung zu ChaxterLog." }; }
+  let data;
+  try { data = await request.loadJSON(); } catch (error) { return { error: "Keine Verbindung", text: "Keine Verbindung zu ChaxterLog." }; }
+  // Every answer is either an error with text or today's counts; anything else is shown as an error, not as zeros.
+  if (data && typeof data === "object" && (typeof data.error === "string" || (typeof data.u15 === "number" && typeof data.o15 === "number" && typeof data.total === "number"))) return data;
+  return { error: "Unerwartete Antwort", text: "Unerwartete Antwort von ChaxterLog." };
 }
+const getToday = () => call("/today", "GET");
 
 // Every widget refresh and tap is logged, to measure how fast iOS refreshes the widget.
 // readString returns null for a missing file, so the first run starts with an empty log.
 function readLog() {
   try { const entries = JSON.parse(files.readString(LOG)); return Array.isArray(entries) ? entries : []; } catch (error) { return []; }
 }
+// Best effort: a failing diagnostic log must never block the widget or the tap confirmation.
 function log(kind, data) {
-  const entries = readLog();
-  entries.unshift({ at: new Date().toISOString(), kind, u15: data.u15, o15: data.o15, updatedAt: data.updatedAt || null, error: data.error || null });
-  files.writeString(LOG, JSON.stringify(entries.slice(0, 100)));
+  try {
+    const entries = readLog();
+    entries.unshift({ at: new Date().toISOString(), kind, u15: data.u15, o15: data.o15, updatedAt: data.updatedAt || null, error: data.error || null });
+    files.writeString(LOG, JSON.stringify(entries.slice(0, 100)));
+  } catch (error) {}
+}
+function formatGap(gap) {
+  if (gap === null) return "–";
+  if (gap < 60) return gap + " s";
+  return Math.floor(gap / 60) + " min " + (gap % 60) + " s";
 }
 
 const runUrl = (action) => "scriptable:///run/" + encodeURIComponent(Script.name()) + "?action=" + action;
@@ -37,8 +50,9 @@ const runUrl = (action) => "scriptable:///run/" + encodeURIComponent(Script.name
 function button(row, width, title, value, action, color) {
   const box = row.addStack();
   box.layoutVertically();
-  box.size = new Size(width, 92);
-  box.setPadding(8, 10, 8, 10);
+  // Fits the smallest medium widget (148 pt high) together with header, footer and padding.
+  box.size = new Size(width, 78);
+  box.setPadding(6, 10, 6, 10);
   box.cornerRadius = 16;
   box.backgroundColor = color;
   box.url = runUrl(action);
@@ -50,7 +64,7 @@ function button(row, width, title, value, action, color) {
   box.addSpacer();
   if (value !== null) {
     const number = link(box.addText(String(value)));
-    number.font = Font.boldRoundedSystemFont(32);
+    number.font = Font.boldRoundedSystemFont(28);
     number.textColor = Color.white();
     number.minimumScaleFactor = 0.5;
   }
@@ -60,7 +74,15 @@ function button(row, width, title, value, action, color) {
 }
 
 function widget(data) {
-  // Lock Screen widget support (iOS 16+)
+  // Lock Screen widget support (iOS 16+). Errors never show as a day with zero visits.
+  if (String(config.widgetFamily || "").startsWith("accessory") && data.error) {
+    const lock = new ListWidget();
+    const text = lock.addText(config.widgetFamily === "accessoryCircular" ? "!" : "ChaxterLog: " + (data.error === "Keine Verbindung" ? "offline" : "Fehler"));
+    text.font = config.widgetFamily === "accessoryCircular" ? Font.boldRoundedSystemFont(20) : Font.systemFont(12);
+    if (config.widgetFamily === "accessoryCircular") text.centerAlignText();
+    lock.refreshAfterDate = new Date(Date.now() + 60 * 1000);
+    return lock;
+  }
   if (config.widgetFamily === "accessoryRectangular") {
     const lock = new ListWidget();
     lock.setPadding(0, 0, 0, 0);
@@ -109,7 +131,7 @@ function widget(data) {
   const stamp = top.addText("Stand " + clock.string(new Date()));
   stamp.font = Font.systemFont(11);
   stamp.textColor = new Color("#6f6f6f");
-  w.addSpacer(8);
+  w.addSpacer(6);
   // Small widgets have a single tap target, so the three buttons need the medium size.
   if (config.widgetFamily === "small") data = { error: "small", text: "Bitte das Widget in mittlerer Größe hinzufügen." };
   if (data.error) {
@@ -148,7 +170,7 @@ function showLog() {
     const next = entries[index + 1];
     const gap = next ? Math.round((new Date(entry.at) - new Date(next.at)) / 1000) : null;
     row.addText(clock.string(new Date(entry.at)));
-    row.addText(gap === null ? "–" : gap >= 60 ? Math.floor(gap / 60) + " min " + (gap % 60) + " s" : gap + " s");
+    row.addText(formatGap(gap));
     row.addText(entry.error ? "Fehler" : entry.u15 + " / " + entry.o15);
     row.addText(entry.kind === "widget" ? "Widget" : "Tipp " + entry.kind);
     table.addRow(row);
@@ -158,7 +180,7 @@ function showLog() {
 
 const action = args.queryParameters.action;
 if (config.runsInWidget) {
-  const data = await call("/today", "GET");
+  const data = await getToday();
   log("widget", data);
   Script.setWidget(widget(data));
 } else if (action === "u15" || action === "o15" || action === "undo") {
@@ -167,7 +189,7 @@ if (config.runsInWidget) {
   log(action, data);
   const note = new Notification();
   note.title = "ChaxterLog";
-  note.body = data.text || data.error;
+  note.body = data.text || data.error || "Erledigt.";
   await note.schedule();
 } else {
   const menu = new Alert();
@@ -177,7 +199,7 @@ if (config.runsInWidget) {
   menu.addDestructiveAction("Protokoll leeren");
   menu.addCancelAction("Schließen");
   const choice = await menu.presentSheet();
-  if (choice === 0) await widget(await call("/today", "GET")).presentMedium();
+  if (choice === 0) await widget(await getToday()).presentMedium();
   if (choice === 1) await showLog();
   if (choice === 2) files.writeString(LOG, "[]");
 }

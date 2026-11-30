@@ -1,29 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { SegmentedControl } from "./interior/segmented-control";
 import type { VisitRecord } from "@/lib/sync-state";
 import { dayKey } from "@/lib/tracking";
 
-export type ActivityItem = {
-  id: string;
-  kind: "visit" | "undo" | "redo";
-  group: "u15" | "o15";
-  timestamp: string;
-  order: number;
-  username?: string;
-  deviceName?: string;
-  platform?: string;
-  deviceId?: string;
-  cancelled?: boolean;
-  redoOf?: string;
-  visitTimestamp?: string;
-  visitId?: string;
-  undoneBy?: {
-    username?: string;
-    timestamp: string;
-  };
-};
+export type ActivityFilter = "all" | "visits" | "cancelled";
 
 const formatTime = (value: string) =>
   new Date(value).toLocaleTimeString("de-DE", {
@@ -41,96 +23,31 @@ const formatDate = (value: string) =>
     year: "numeric",
   });
 
+// One server page of visits (at most 50). Undo/redo actions have their own view ("Undo & Redo");
+// the filter applies to this page only and is kept by the parent across pages.
 export default function ActivityLog({
   records,
   range,
+  filter,
+  onFilterChange,
 }: {
   records: VisitRecord[];
   range?: { start: string; end: string } | null;
+  filter: ActivityFilter;
+  onFilterChange: (filter: ActivityFilter) => void;
 }) {
-  const [filter, setFilter] = useState<"all" | "visits" | "corrections" | "cancelled">("all");
-  const [page, setPage] = useState(0);
+  const items = useMemo(
+    () => records
+      .filter((record) => { const day = dayKey(new Date(record.timestamp)); return !range || (day >= range.start && day <= range.end); })
+      .sort((a, b) => (b.order ?? Date.parse(b.timestamp)) - (a.order ?? Date.parse(a.timestamp)) || b.id.localeCompare(a.id)),
+    [records, range],
+  );
 
-  // Build unified items from records and their corrections
-  const items = useMemo(() => {
-    const list: ActivityItem[] = [];
-
-    // Map cancelled visits to their undo correction for cross-reference
-    const undoMap = new Map<string, { username?: string; timestamp: string }>();
-    for (const record of records) {
-      for (const corr of record.corrections ?? []) {
-        if (corr.kind === "undo") {
-          undoMap.set(record.id, { username: corr.username, timestamp: corr.timestamp });
-        }
-      }
-    }
-
-    for (const record of records) {
-      const day = dayKey(new Date(record.timestamp));
-      if (!range || (day >= range.start && day <= range.end)) {
-        // Base visit item
-        list.push({
-          id: `visit-${record.id}`,
-          kind: "visit",
-          group: record.group,
-          timestamp: record.timestamp,
-          order: record.order ?? Date.parse(record.timestamp),
-          username: record.username,
-          deviceName: record.deviceName,
-          platform: record.platform,
-          deviceId: record.deviceId,
-          cancelled: record.cancelled,
-          redoOf: record.redoOf,
-          undoneBy: undoMap.get(record.id),
-        });
-      }
-
-      // Add individual corrections as chronological timeline items
-      for (const corr of record.corrections ?? []) {
-        const corrDay = dayKey(new Date(corr.timestamp));
-        if (!range || (corrDay >= range.start && corrDay <= range.end)) {
-          list.push({
-            id: `corr-${corr.id}`,
-            kind: corr.kind,
-            group: record.group,
-            timestamp: corr.timestamp,
-            order: corr.order ?? Date.parse(corr.timestamp),
-            username: corr.username,
-            deviceName: corr.deviceName,
-            platform: corr.platform,
-            deviceId: corr.deviceId,
-            visitId: record.id,
-            visitTimestamp: record.timestamp,
-          });
-        }
-      }
-    }
-
-    // Sort newest first
-    list.sort((a, b) => b.order - a.order || b.id.localeCompare(a.id));
-
-
-    return list;
-  }, [records, range]);
-
-  // Apply filter
-  const filtered = useMemo(() => {
-    if (filter === "visits") return items.filter((item) => item.kind === "visit" && !item.cancelled);
-    if (filter === "corrections") return items.filter((item) => item.kind === "undo" || item.kind === "redo");
-    if (filter === "cancelled") return items.filter((item) => item.kind === "visit" && item.cancelled);
-    return items;
-  }, [items, filter]);
-
-  const pageSize = 50;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount - 1);
-  const visible = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
-
-  const countCorrections = items.filter((i) => i.kind === "undo" || i.kind === "redo").length;
-  const countCancelled = items.filter((i) => i.kind === "visit" && i.cancelled).length;
+  const countCancelled = items.filter((item) => item.cancelled).length;
+  const filtered = filter === "all" ? items : items.filter((item) => item.cancelled === (filter === "cancelled"));
 
   return (
-    <section className="analytics-panel activity-log-panel" aria-label="Aktivitätsverlauf und Korrekturen">
+    <section className="analytics-panel activity-log-panel" aria-label="Aktivitätsverlauf">
       <div className="analytics-panel-heading">
         <div>
           <h3>Verlauf &amp; Protokoll</h3>
@@ -141,47 +58,34 @@ export default function ActivityLog({
         <span className="analytics-basis">{filtered.length} {filtered.length === 1 ? "Eintrag" : "Einträge"} auf dieser Seite</span>
       </div>
 
-      {/* Filter Tabs */}
-      <SegmentedControl className="activity-filter-control" label="Verlauf filtern" value={filter}
-        onValueChange={(value) => { setFilter(value as typeof filter); setPage(0); }}
+      <SegmentedControl className="activity-filter-control" label="Verlauf auf dieser Seite filtern" value={filter}
+        onValueChange={(value) => onFilterChange(value as ActivityFilter)}
         options={[
           { value: "all", label: `Alle (${items.length})` },
-          { value: "visits", label: `Gezählt (${items.filter((item) => item.kind === "visit" && !item.cancelled).length})` },
-          ...(countCorrections > 0 ? [{ value: "corrections", label: `Korrekturen (${countCorrections})` }] : []),
-          ...(countCancelled > 0 ? [{ value: "cancelled", label: `Storniert (${countCancelled})` }] : []),
+          { value: "visits", label: `Gezählt (${items.length - countCancelled})` },
+          { value: "cancelled", label: `Storniert (${countCancelled})` },
         ]} />
 
       {filtered.length === 0 ? (
-        <p className="analytics-note">Keine Einträge für die gewählte Ansicht vorhanden.</p>
+        <p className="analytics-note">Keine Einträge für die gewählte Ansicht auf dieser Seite.</p>
       ) : (
         <ol className="activity-timeline">
-          {visible.map((item) => {
+          {filtered.map((item) => {
             const isU15 = item.group === "u15";
             return (
               <li
                 key={item.id}
-                className={`activity-timeline-item activity-${item.kind} ${item.cancelled ? "is-cancelled" : ""}`}
+                className={`activity-timeline-item activity-visit ${item.cancelled ? "is-cancelled" : ""}`}
               >
                 <div className="activity-item-header">
                   <div className="activity-badge-wrap">
-                    {item.kind === "visit" && !item.cancelled && (
-                      <span className={`activity-badge badge-${item.group}`}>
-                        +1 {isU15 ? "U15" : "Ü15"}
-                      </span>
-                    )}
-                    {item.kind === "visit" && item.cancelled && (
+                    {item.cancelled ? (
                       <span className="activity-badge badge-cancelled">
                         Storniert: {isU15 ? "U15" : "Ü15"}
                       </span>
-                    )}
-                    {item.kind === "undo" && (
-                      <span className="activity-badge badge-undo">
-                        Undo −1 {isU15 ? "U15" : "Ü15"}
-                      </span>
-                    )}
-                    {item.kind === "redo" && (
-                      <span className="activity-badge badge-redo">
-                        Redo +1 {isU15 ? "U15" : "Ü15"}
+                    ) : (
+                      <span className={`activity-badge badge-${item.group}`}>
+                        +1 {isU15 ? "U15" : "Ü15"}
                       </span>
                     )}
                   </div>
@@ -193,34 +97,17 @@ export default function ActivityLog({
                 </div>
 
                 <div className="activity-body">
-                  {item.kind === "undo" && item.visitTimestamp && (
-                    <p className="activity-explanation">
-                      <strong>Rückgängig gemacht:</strong> Der Klick ({isU15 ? "U15" : "Ü15"}) von{" "}
-                      {formatTime(item.visitTimestamp)} Uhr wurde aus der Zählung abgezogen.
-                    </p>
-                  )}
-
-                  {item.kind === "redo" && item.visitTimestamp && (
-                    <p className="activity-explanation">
-                      <strong>Wiederhergestellt:</strong> Der zuvor stornierte Klick ({isU15 ? "U15" : "Ü15"}) wurde
-                      wieder zur Zählung hinzugefügt.
-                    </p>
-                  )}
-
-                  {item.kind === "visit" && item.cancelled && (
+                  {item.cancelled && (
                     <p className="activity-explanation text-warning">
-                      <strong>Storniert:</strong> Dieser Eintrag wurde
-                      {item.undoneBy ? ` um ${formatTime(item.undoneBy.timestamp)} Uhr per Undo zurückgenommen` : " storniert"}
-                      {item.undoneBy?.username ? ` von ${item.undoneBy.username}` : ""}.
+                      <strong>Storniert:</strong> Dieser Eintrag wurde storniert.
                     </p>
                   )}
 
-                  {item.kind === "visit" && item.redoOf && !item.cancelled && (
+                  {item.redoOf && !item.cancelled && (
                     <p className="activity-explanation text-accent">
                       <strong>Per Redo wiederhergestellt</strong>
                     </p>
                   )}
-
 
                   <div className="activity-meta">
                     <span className="activity-user">
@@ -239,32 +126,6 @@ export default function ActivityLog({
             );
           })}
         </ol>
-      )}
-
-      {pageCount > 1 && (
-        <nav className="events-pagination" aria-label="Verlaufseiten">
-          <button
-            type="button"
-            className="period-arrow"
-            aria-label="Vorherige Seite"
-            disabled={currentPage === 0}
-            onClick={() => setPage(currentPage - 1)}
-          >
-            ←
-          </button>
-          <span>
-            Seite {currentPage + 1} von {pageCount}
-          </span>
-          <button
-            type="button"
-            className="period-arrow"
-            aria-label="Nächste Seite"
-            disabled={currentPage >= pageCount - 1}
-            onClick={() => setPage(currentPage + 1)}
-          >
-            →
-          </button>
-        </nav>
       )}
     </section>
   );

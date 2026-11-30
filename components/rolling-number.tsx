@@ -13,7 +13,8 @@ export default function RollingNumber({ value, className = "" }: { value: number
   // Derived from the previous render (React's "storing information from previous renders").
   const [previous, setPrevious] = useState(value);
   const [d, setDirection] = useState<1 | -1>(1);
-  if (previous !== value) {
+  // Object.is: a NaN count must not re-trigger this update on every render.
+  if (!Object.is(previous, value)) {
     setPrevious(value);
     setDirection(value !== null && previous !== null && value < previous ? -1 : 1);
   }
@@ -26,10 +27,12 @@ export default function RollingNumber({ value, className = "" }: { value: number
   return (
     <span className={`rolling-number ${className}`}>
       <AnimatePresence initial={false} mode="popLayout" custom={d}>
-        <motion.span key={value ?? "none"} custom={d} variants={variants} initial="enter" animate="center" exit="exit">
+        <motion.span aria-hidden="true" key={value ?? "none"} custom={d} variants={variants} initial="enter" animate="center" exit="exit">
           {value ?? "–"}
         </motion.span>
       </AnimatePresence>
+      {/* One stable copy for assistive technology; the animated digits overlap while they swap. */}
+      <span className="sr-only">{value ?? "–"}</span>
     </span>
   );
 }

@@ -1,10 +1,22 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { errorMessage } from "@/lib/errors";
 import QrCode from "./qr-code";
-import { OtpInput } from "./interior/otp-input";
+import { OtpInput, type OtpInputHandle } from "./interior/otp-input";
 import { FloatingLabelInput } from "./interior/floating-label";
 import { LoadingButton } from "./interior/loading-button";
+
+// Rate limits and expired sessions need a different next step than a wrong password or code.
+function authFailure(error: { status?: number }, wrongInput: string) {
+  if (error.status === 429) return "Zu viele Versuche. Bitte eine Minute warten.";
+  if (error.status === 401) return "Sitzung abgelaufen. Bitte neu anmelden.";
+  if (error.status && error.status >= 500) return "Dienst gerade nicht erreichbar. Bitte später erneut versuchen.";
+  return wrongInput;
+}
+
+// The mutation already succeeded; a failed session refresh must not turn that into an error.
+const refreshSession = () => authClient.getSession().catch(() => undefined);
 
 export default function TwoFactorCard() {
   const { data: session, isPending } = authClient.useSession();
@@ -14,6 +26,7 @@ export default function TwoFactorCard() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saved, setSaved] = useState(false);
+  const otp = useRef<OtpInputHandle>(null);
 
   async function configure(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,16 +37,16 @@ export default function TwoFactorCard() {
     try {
       if (enabled) {
         const result = await authClient.twoFactor.disable({ password });
-        if (result.error) throw new Error("2FA konnte nicht deaktiviert werden. Bitte Passwort prüfen.");
+        if (result.error) throw new Error(authFailure(result.error, "2FA konnte nicht deaktiviert werden. Bitte Passwort prüfen."));
         setMessage("Zwei-Faktor-Authentifizierung ist deaktiviert.");
       } else {
         const result = await authClient.twoFactor.enable({ password });
-        if (result.error || !result.data) throw new Error("Einrichtung fehlgeschlagen. Bitte Passwort prüfen.");
+        if (result.error || !result.data) throw new Error(authFailure(result.error ?? {}, "Einrichtung fehlgeschlagen. Bitte Passwort prüfen."));
         setSetup(result.data); setSaved(false);
       }
       form.reset();
-      await authClient.getSession();
-    } catch (e) { setError(e instanceof Error ? e.message : "Verbindung fehlgeschlagen."); }
+      await refreshSession();
+    } catch (e) { setError(errorMessage(e, "Verbindung fehlgeschlagen.")); }
     finally { setBusy(false); }
   }
 
@@ -42,12 +55,15 @@ export default function TwoFactorCard() {
     setBusy(true); setError("");
     try {
       const result = await authClient.twoFactor.verifyTotp({ code });
-      if (result.error) throw new Error("Code ungültig. Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      if (result.error) throw new Error(authFailure(result.error, "Code ungültig. Bitte den aktuellen Code aus der Authenticator-App eingeben."));
       setSetup(null); setSaved(false);
       setMessage("Zwei-Faktor-Authentifizierung ist aktiv.");
-      await authClient.getSession();
-    } catch (e) { setError(e instanceof Error ? e.message : "Verbindung fehlgeschlagen."); }
-    finally { setBusy(false); }
+      await refreshSession();
+    } catch (e) {
+      setError(errorMessage(e, "Verbindung fehlgeschlagen."));
+      // Otherwise the first new digit completes a code mixed with the rejected one.
+      otp.current?.clear();
+    } finally { setBusy(false); }
   }
 
   function downloadCodes() {
@@ -68,8 +84,9 @@ export default function TwoFactorCard() {
       <button type="button" className="secondary-button" onClick={downloadCodes}>Wiederherstellungscodes herunterladen</button>
       <label className="two-factor-confirm"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} disabled={busy} />Ich habe die Wiederherstellungscodes sicher aufbewahrt.</label>
       <p>3. Aktuellen sechsstelligen App-Code eingeben, um 2FA zu aktivieren.</p>
-      <OtpInput label="Authenticator-Code" disabled={busy || !saved} onComplete={(code) => void verify(code)} onChange={() => setError("")} status={error ? "error" : "idle"} hint="Sechsstelligen Code eingeben oder einfügen." errorMessage={error} />
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => { setSetup(null); setError(""); }}>Einrichtung abbrechen</button>
+      <OtpInput ref={otp} label="Authenticator-Code" disabled={busy || !saved} onComplete={(code) => void verify(code)} onChange={(value) => { if (value) setError(""); }} status={error ? "error" : "idle"} hint="Sechsstelligen Code eingeben oder einfügen." errorMessage={error} />
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => { setSetup(null); setError(""); }}>Einrichtung schließen</button>
+      <p className="muted">2FA bleibt aus, bis ein Code bestätigt wurde. Beim nächsten Einrichten entstehen neue Schlüssel und Codes.</p>
     </> : <form onSubmit={configure}>
       <FloatingLabelInput label="Aktuelles Passwort" name="password" type="password" autoComplete="current-password" required maxLength={128} disabled={busy || isPending} />
       <LoadingButton busy={busy} disabled={busy || isPending || !session} busyLabel="Bitte warten …">{enabled ? "2FA deaktivieren" : "2FA einrichten"}</LoadingButton>
