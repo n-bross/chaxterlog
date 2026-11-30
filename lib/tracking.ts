@@ -60,6 +60,11 @@ export function isTrackEvent(value: unknown): value is TrackEvent {
     && (event.corrections === undefined || Array.isArray(event.corrections) && event.corrections.length <= 100 && event.corrections.every(isCorrection));
 }
 
+// Only a boolean `true` cancels, matching readRecords in sync-state.
+const isActive = (event: TrackEvent) => (event as TrackEvent & { cancelled?: unknown }).cancelled !== true;
+// Newest first; equal orders fall back to the ID so the list and both undo targets agree.
+export const compareLatest = (a: TrackEvent, b: TrackEvent) => (b.order ?? Date.parse(b.timestamp)) - (a.order ?? Date.parse(a.timestamp)) || b.id.localeCompare(a.id);
+
 // A separate key per click prevents simultaneous tabs from overwriting each other.
 export function readDay(storage: Storage, day = dayKey()) {
   const counts: Counts = { u15: 0, o15: 0 };
@@ -73,15 +78,11 @@ export function readDay(storage: Storage, day = dayKey()) {
     if (!raw) continue;
     try {
       const event: unknown = JSON.parse(raw);
-      if (isTrackEvent(event) && !(event as TrackEvent & { cancelled?: boolean }).cancelled && dayKey(new Date(event.timestamp)) === day) {
+      if (isTrackEvent(event) && isActive(event) && dayKey(new Date(event.timestamp)) === day) {
         counts[event.group]++;
-        const order = event.order ?? Date.parse(event.timestamp);
-        if (!latest || order >= (latest.event.order ?? Date.parse(latest.event.timestamp))) {
-          latest = { key, event };
-        }
-        if (!latestGroup[event.group] || order >= (latestGroup[event.group]!.event.order ?? Date.parse(latestGroup[event.group]!.event.timestamp))) {
-          latestGroup[event.group] = { key, event };
-        }
+        if (!latest || compareLatest(event, latest.event) < 0) latest = { key, event };
+        const current = latestGroup[event.group];
+        if (!current || compareLatest(event, current.event) < 0) latestGroup[event.group] = { key, event };
       }
     } catch { /* Ignore malformed entries; never erase saved clicks. */ }
   }
@@ -101,10 +102,10 @@ export function readEvents(storage: Storage): TrackEvent[] {
     if (!raw) continue;
     try {
       const event: unknown = JSON.parse(raw);
-      if (isTrackEvent(event) && !(event as TrackEvent & { cancelled?: boolean }).cancelled) events.push(event);
+      if (isTrackEvent(event) && isActive(event)) events.push(event);
     } catch { /* Keep corrupt entries untouched; display valid visits. */ }
   }
-  return events.sort((a, b) => (b.order ?? Date.parse(b.timestamp)) - (a.order ?? Date.parse(a.timestamp)));
+  return events.sort(compareLatest);
 }
 
 // Read again at the moment of undo, so a stale tab does not undo an older click.

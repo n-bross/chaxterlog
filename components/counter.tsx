@@ -12,7 +12,7 @@ import Link from "next/link";
 import ChaxterLogo from "./chaxter-logo";
 import RollingNumber from "./rolling-number";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { backfillTime, dayKey, readDay, readEvents, undoLastClick, STORAGE_PREFIX, type AgeGroup, type Counts, type TrackEvent } from "@/lib/tracking";
+import { backfillTime, dayKey, readDay, undoLastClick, STORAGE_PREFIX, type AgeGroup, type Counts, type TrackEvent } from "@/lib/tracking";
 
 import { latestRedo, redoLastClick } from "@/lib/corrections";
 import type { Correction } from "@/lib/correction-types";
@@ -70,8 +70,9 @@ export default function Counter({ user }: { user: { id: string; username: string
   }, []);
 
   // Event & Duplicate tracking states
-  const [dayEvents, setDayEvents] = useState<ChaxterEvent[]>([]);
-  const currentDayEvent = dayEvents[0] ?? null;
+  // Keyed by day: a list loaded for another day, or still loading, is never offered for editing.
+  const [eventsState, setEventsState] = useState<{ day: string; events: ChaxterEvent[] | null; failed: boolean }>({ day: "", events: null, failed: false });
+  const eventsRequest = useRef(0);
 
   // Quick event input modal state
   const [showEventModal, setShowEventModal] = useState(false);
@@ -81,25 +82,20 @@ export default function Counter({ user }: { user: { id: string; username: string
   const [eventDesc, setEventDesc] = useState("");
   const [isSavingEvent, setIsSavingEvent] = useState(false);
   const [eventSaveError, setEventSaveError] = useState<string | null>(null);
+  // The modal keeps the day and choices it was opened for, even if the counter returns to today meanwhile.
+  const [eventModalDay, setEventModalDay] = useState("");
 
   const refresh = useCallback(() => {
     const date = new Date();
     const day = selectedDayRef.current ?? dayKey(date);
     try {
-      const { latest } = readDay(localStorage, day);
+      const { latest, latestGroup } = readDay(localStorage, day);
       const counts = displayCounts(localStorage, day);
       setCounts(counts);
       setLastEvent(latest?.event ?? null);
       setRedoEvent(latestRedo(localStorage, day));
-
-      // Latest active visit per group, for the "Zuletzt" label on each card.
-      const activeDayEvents = readEvents(localStorage)
-        .filter((e) => dayKey(new Date(e.timestamp)) === day && !(e as TrackEvent & { cancelled?: boolean }).cancelled)
-        .sort((a, b) => (b.order ?? Date.parse(b.timestamp)) - (a.order ?? Date.parse(a.timestamp)));
-      setLatestByGroup({
-        u15: activeDayEvents.find((e) => e.group === "u15") ?? null,
-        o15: activeDayEvents.find((e) => e.group === "o15") ?? null,
-      });
+      // Latest active visit per group for the "Zuletzt" label: the same visit a long press undoes.
+      setLatestByGroup({ u15: latestGroup.u15?.event ?? null, o15: latestGroup.o15?.event ?? null });
 
       setStorageError(null);
       setReady(true);
@@ -119,14 +115,20 @@ export default function Counter({ user }: { user: { id: string; username: string
   // Load event for current day
   const loadDayEvent = useCallback((day: string) => {
     if (!day) return;
+    // Only the newest request may update the list; older responses are superseded.
+    const request = ++eventsRequest.current;
+    setEventsState((state) => state.day === day ? { ...state, failed: false } : { day, events: null, failed: false });
     convex.query(api.events.list, { from: day, to: day, paginationOpts: { cursor: null, numItems: 100 } })
-      .then((data) => setDayEvents(data.page))
-      .catch(() => setDayEvents([]));
+      .then((data) => { if (request === eventsRequest.current) setEventsState({ day, events: data.page, failed: false }); })
+      .catch(() => { if (request === eventsRequest.current) setEventsState((state) => ({ day, events: state.day === day ? state.events : null, failed: true })); });
   }, []);
 
   useEffect(() => {
     loadDayEvent(selectedDay);
   }, [selectedDay, loadDayEvent]);
+  const dayEvents = eventsState.day === selectedDay ? eventsState.events ?? [] : [];
+  const currentDayEvent = dayEvents[0] ?? null;
+  const modalEvents = eventsState.day === eventModalDay ? eventsState.events ?? [] : [];
 
   async function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
@@ -138,7 +140,7 @@ export default function Counter({ user }: { user: { id: string; username: string
       setShowEventModal(false);
       setEventTitle("");
       setEventDesc("");
-      loadDayEvent(selectedDay);
+      loadDayEvent(selectedDayRef.current ?? dayKey());
     } catch (err: unknown) {
       setEventSaveError(errorMessage(err, "Fehler beim Speichern"));
     } finally {
@@ -157,7 +159,14 @@ export default function Counter({ user }: { user: { id: string; username: string
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", onVisibility);
+    // After midnight the shown day, counts and undo targets follow the day new clicks are written to.
+    let shownToday = dayKey();
+    const midnight = setInterval(() => {
+      const today = dayKey();
+      if (today !== shownToday) { shownToday = today; refresh(); }
+    }, 30_000);
     return () => {
+      clearInterval(midnight);
 
       Object.values(timers.current).forEach(clearTimeout);
       Object.values(holdTimers.current).forEach((t) => { if (t) clearTimeout(t); });
@@ -182,27 +191,27 @@ export default function Counter({ user }: { user: { id: string; username: string
   function track(group: AgeGroup) {
     const backfillDay = selectedDayRef.current && selectedDayRef.current < dayKey() ? selectedDayRef.current : null;
     const date = backfillDay ? backfillTime(backfillDay) : new Date();
-    const device = getDevice();
-    const event: TrackEvent = {
-      id: createId(), group, timestamp: date.toISOString(),
-      deviceId: device.id, deviceName: device.name, platform: device.platform, userId: user.id, username: user.username, legacy: false,
-      order: performance.timeOrigin + performance.now(),
-    };
     try {
-      queueVisit(localStorage, event);
+      // Device metadata lives in storage too: its failures get the same message as the queue write.
+      const device = getDevice();
+      queueVisit(localStorage, {
+        id: createId(), group, timestamp: date.toISOString(),
+        deviceId: device.id, deviceName: device.name, platform: device.platform, userId: user.id, username: user.username, legacy: false,
+        order: performance.timeOrigin + performance.now(),
+      });
     } catch {
       setStorageError("Nicht gespeichert. Bitte Browserspeicher freigeben.");
       return;
     }
     if (!backfillDay) selectedDayRef.current = null;
     armBackfillTimer();
-    refresh();
     const day = backfillDay ?? dayKey();
     setFeedback(`${group === "u15" ? "U15" : "Ü15"}: Besuch ${backfillDay ? `für ${shortDay(backfillDay)} nachgetragen` : "gespeichert"}. ${displayCounts(localStorage, day)[group]} ${backfillDay ? "an diesem Tag" : "heute"}.`);
     clearTimeout(timers.current[group]);
     setFlash((value) => ({ ...value, [group]: true }));
     timers.current[group] = setTimeout(() => setFlash((value) => ({ ...value, [group]: false })), 150);
     addBurst(group, "plus");
+    // Refreshes the view through useVisitSync and starts the upload.
     window.dispatchEvent(new Event(LOCAL_CHANGE));
   }
 
@@ -221,9 +230,9 @@ export default function Counter({ user }: { user: { id: string; username: string
       setStorageError("Rückgängig nicht möglich. Zählung unverändert.");
       return;
     }
-    refresh();
     const groupLabel = group === "u15" ? "U15" : "Ü15";
     if (!event) {
+      refresh();
       setFeedback(`${groupLabel}: Keine Besuche ${selectedDayRef.current ? "an diesem Tag" : "heute"} zum Abziehen.`);
       try { navigator.vibrate?.([30, 40, 30]); } catch { /* Ignore */ }
       return;
@@ -245,8 +254,7 @@ export default function Counter({ user }: { user: { id: string; username: string
       setStorageError("Rückgängig nicht möglich. Zählung unverändert.");
       return;
     }
-    refresh();
-    if (!event) return;
+    if (!event) { refresh(); return; }
     setFeedback(`${event.group === "u15" ? "U15" : "Ü15"}: Besuch rückgängig gemacht.`);
     window.dispatchEvent(new Event(LOCAL_CHANGE));
   }
@@ -255,8 +263,7 @@ export default function Counter({ user }: { user: { id: string; username: string
     armBackfillTimer();
     try {
       const restored = redoLastClick(localStorage, correction("redo"), activeDay());
-      if (!restored) return;
-      refresh();
+      if (!restored) { refresh(); return; }
       setFeedback(`${restored.group === "u15" ? "U15" : "Ü15"}: Besuch wiederhergestellt.`);
       window.dispatchEvent(new Event(LOCAL_CHANGE));
     } catch { setStorageError("Wiederherstellen nicht möglich. Zählung unverändert."); }
@@ -271,6 +278,8 @@ export default function Counter({ user }: { user: { id: string; username: string
     touchPointRef.current[group] = { x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 };
     isLongPressRef.current[group] = false;
     setHoldingGroup(group);
+    // Keep a past day selected for the whole press, so a hold cannot undo on today instead.
+    armBackfillTimer();
 
     if (holdTimers.current[group]) clearTimeout(holdTimers.current[group]!);
     holdTimers.current[group] = setTimeout(() => {
@@ -297,17 +306,9 @@ export default function Counter({ user }: { user: { id: string; username: string
     setHoldingGroup((current) => (current === group ? null : current));
   }
 
-  function handlePointerUp(group: AgeGroup) {
-    if (holdTimers.current[group]) {
-      clearTimeout(holdTimers.current[group]!);
-      holdTimers.current[group] = null;
-    }
-    pointerStartPosRef.current[group] = null;
-    setHoldingGroup((current) => (current === group ? null : current));
-  }
-
   function handleClick(group: AgeGroup, e: React.MouseEvent<HTMLButtonElement>) {
-    if (e.detail === 0) touchPointRef.current[group] = { x: 50, y: 50 };
+    // Keyboard and assistive activations (detail 0) have no press: a stale long-press flag must not swallow them.
+    if (e.detail === 0) { touchPointRef.current[group] = { x: 50, y: 50 }; isLongPressRef.current[group] = false; }
     if (isLongPressRef.current[group]) {
       isLongPressRef.current[group] = false;
       return;
@@ -349,6 +350,7 @@ export default function Counter({ user }: { user: { id: string; username: string
           <button
             type="button"
             onClick={() => {
+              setEventModalDay(selectedDay);
               setEventDate(selectedDay || dayKey());
               setEditingEventId(currentDayEvent?.id ?? null);
               setEventTitle(currentDayEvent ? currentDayEvent.title : "");
@@ -410,7 +412,7 @@ export default function Counter({ user }: { user: { id: string; username: string
               disabled={!ready}
               onPointerDown={(e) => handlePointerDown(group, e)}
               onPointerMove={(e) => handlePointerMove(group, e)}
-              onPointerUp={() => handlePointerUp(group)}
+              onPointerUp={() => cancelHold(group)}
               onPointerLeave={() => cancelHold(group)}
               onPointerCancel={() => cancelHold(group)}
               onContextMenu={(e) => e.preventDefault()}
@@ -489,16 +491,21 @@ export default function Counter({ user }: { user: { id: string; username: string
                 </span>
                 <span aria-hidden="true">→</span>
               </Link>
-              {dayEvents.length > 0 && (
+              {eventsState.day === eventModalDay && eventsState.failed && (
+                <p role="alert" className="error-message">
+                  Events dieses Tages konnten nicht geladen werden. <button type="button" className="underline" onClick={() => loadDayEvent(eventModalDay)}>Erneut laden</button>
+                </p>
+              )}
+              {modalEvents.length > 0 && (
                 <div className="event-choice" role="group" aria-label="Events an diesem Tag">
-                  {dayEvents.map((item) => (
+                  {modalEvents.map((item) => (
                     <button key={item.id} type="button" className="secondary-button btn-small" aria-pressed={editingEventId === item.id}
                       onClick={() => { setEditingEventId(item.id); setEventDate(item.date); setEventTitle(item.title); setEventDesc(item.description || ""); }}>
                       {item.title}
                     </button>
                   ))}
                   <button type="button" className="secondary-button btn-small" aria-pressed={!editingEventId}
-                    onClick={() => { setEditingEventId(null); setEventTitle(""); setEventDesc(""); }}>
+                    onClick={() => { setEditingEventId(null); setEventDate(eventModalDay || dayKey()); setEventTitle(""); setEventDesc(""); }}>
                     + Weiteres Event
                   </button>
                 </div>

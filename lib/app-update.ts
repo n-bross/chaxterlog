@@ -11,6 +11,6 @@ export function updateBlock(input: {
   if (input.pending > 0) return "pending";
   if (input.formDirty || input.editing) return "form";
   if (input.idleMs < IDLE_BEFORE_UPDATE) return "busy";
-  if (input.attemptedVersion === input.version && input.attemptedAt !== undefined && input.now - input.attemptedAt < RELOAD_COOLDOWN) return "cooldown";
+  if (input.attemptedVersion === input.version && input.attemptedAt !== undefined && input.now >= input.attemptedAt && input.now - input.attemptedAt < RELOAD_COOLDOWN) return "cooldown";
   return null;
 }

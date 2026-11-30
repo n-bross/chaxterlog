@@ -7,6 +7,21 @@ export function isVisitRecord(value: unknown): value is VisitRecord {
   return isTrackEvent(value) && typeof (value as VisitRecord).cancelled === "boolean";
 }
 
+const isRevision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+// One normalization for reading and acknowledging: older local-only records lack `cancelled`,
+// and malformed sync metadata is dropped instead of turning counts into NaN.
+export function toVisitRecord(value: unknown): VisitRecord | null {
+  if (!isTrackEvent(value)) return null;
+  const { baseline, activeRevision, confirmed, ...event } = value as VisitRecord;
+  const ack = confirmed as unknown as Record<string, unknown> | null | undefined;
+  return {
+    ...event, cancelled: event.cancelled === true, synced: event.synced === true,
+    ...(baseline === 0 || baseline === 1 ? { baseline } : {}),
+    ...(isRevision(activeRevision) ? { activeRevision } : {}),
+    ...(ack && typeof ack === "object" && typeof ack.cancelled === "boolean" && isRevision(ack.revision) ? { confirmed: { cancelled: ack.cancelled, revision: ack.revision } } : {}),
+  };
+}
+
 // Older local-only records become pending uploads automatically, with their original IDs.
 export function readRecords(storage: Storage): VisitRecord[] {
   const records = new Map<string, VisitRecord>();
@@ -14,20 +29,18 @@ export function readRecords(storage: Storage): VisitRecord[] {
     const key = storage.key(i);
     if (!key?.startsWith(STORAGE_PREFIX)) continue;
     try {
-      const value: unknown = JSON.parse(storage.getItem(key) ?? "null");
-      if (isTrackEvent(value)) {
-        const flags = value as VisitRecord;
-        records.set(value.id, { ...value, cancelled: flags.cancelled === true, synced: flags.synced === true });
-      }
+      const record = toVisitRecord(JSON.parse(storage.getItem(key) ?? "null"));
+      if (record) records.set(record.id, record);
     } catch { /* Never remove invalid or unrelated storage. */ }
   }
   return [...records.values()];
 }
 
 // A cancellation is a permanent tombstone: delayed uploads must never revive it.
+// Earlier acknowledgements stay attached so a re-queued visit is still subtracted from snapshots that include it.
 export function queueVisit(storage: Storage, event: TrackEvent, cancelled = false) {
   const key = eventKey(event);
   const previous = storage.getItem(key);
-  const value = previous ? JSON.parse(previous) as VisitRecord : null;
-  storage.setItem(key, JSON.stringify({ ...event, baseline: value?.baseline ?? (value?.synced && !value.cancelled ? 1 : 0), cancelled: cancelled || value?.cancelled === true, synced: false }));
+  const value = previous ? toVisitRecord(JSON.parse(previous)) : null;
+  storage.setItem(key, JSON.stringify({ ...event, baseline: value?.baseline ?? (value?.synced && !value.cancelled ? 1 : 0), activeRevision: value?.activeRevision, confirmed: value?.confirmed, cancelled: cancelled || value?.cancelled === true, synced: false }));
 }

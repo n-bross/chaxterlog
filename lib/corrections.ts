@@ -1,6 +1,6 @@
 import { v5 } from "uuid";
 import { dayKey, type TrackEvent } from "./tracking.ts";
-import { eventKey, readRecords } from "./sync-state.ts";
+import { eventKey, readRecords, type VisitRecord } from "./sync-state.ts";
 import type { Correction } from "./correction-types.ts";
 
 // All browsers restoring the same cancelled visit create the same new visit ID.
@@ -18,14 +18,18 @@ export function latestRedo(storage: Storage, day = dayKey()) {
 export function redoLastClick(storage: Storage, correction: Correction, day = dayKey()): TrackEvent | null {
   const original = latestRedo(storage, day);
   if (!original) return null;
-  const restored: TrackEvent = {
-    ...original, id: redoId(original.id), redoOf: original.id,
+  // Drop the original's tombstone and sync metadata, so the returned visit is the one stored.
+  const { cancelled, synced, baseline, activeRevision, confirmed, ...visit } = original;
+  const restored: VisitRecord = {
+    ...visit, id: redoId(original.id), redoOf: original.id,
     order: correction.order ?? Date.parse(correction.timestamp),
     userId: correction.userId, username: correction.username, deviceId: correction.deviceId,
     deviceName: correction.deviceName, platform: correction.platform, legacy: false,
-    corrections: [correction],
+    corrections: [correction], cancelled: false, baseline: 0, synced: false,
   };
-  storage.setItem(eventKey(restored), JSON.stringify({ ...restored, cancelled: false, baseline: 0, activeRevision: undefined, confirmed: undefined, synced: false }));
+  // Another tab may already have restored (and even undone) this visit under the same ID: keep its record.
+  if (storage.getItem(eventKey(restored))) return null;
+  storage.setItem(eventKey(restored), JSON.stringify(restored));
   return restored;
 }
 export type CorrectionEntry = Correction & { visitId: string; group: TrackEvent["group"]; visitTimestamp: string };

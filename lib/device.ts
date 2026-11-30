@@ -1,4 +1,6 @@
+import { isUuid } from "./correction-types.ts";
 export type Device = { id: string; name: string; platform: string };
+const DEVICE_STORAGE_KEY = "chaxterlog:device:v1";
 export function createId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -6,26 +8,42 @@ export function createId() {
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+function detectPlatform(ua: string) {
+  if (/Android/i.test(ua)) return "Android";
+  if (/iPad|iPhone/i.test(ua)) return "iOS/iPadOS";
+  if (/Windows/i.test(ua)) return "Windows";
+  if (/Mac/i.test(ua)) return "macOS/iPadOS";
+  return "Browser";
+}
+// Browser-specific tokens first: mobile Edge, Chrome and Firefox also contain "Chrome" or "Safari".
+function detectBrowser(ua: string) {
+  if (/Edg(e|A|iOS)?\//.test(ua)) return "Edge";
+  if (/SamsungBrowser/.test(ua)) return "Samsung Internet";
+  if (/Firefox|FxiOS/.test(ua)) return "Firefox";
+  if (/Chrome|CriOS/.test(ua)) return "Chrome";
+  if (/Safari/.test(ua)) return "Safari";
+  return "Browser";
+}
 export function getDevice(): Device {
-  const key = "chaxterlog:device:v1";
-  const raw = localStorage.getItem(key);
+  const raw = localStorage.getItem(DEVICE_STORAGE_KEY);
   if (raw) {
     try {
-      const value = JSON.parse(raw) as Device;
-      if (/^[a-f0-9-]{36}$/.test(value.id) && typeof value.name === "string" && typeof value.platform === "string") return value;
+      const value: unknown = JSON.parse(raw);
+      const device = value as Partial<Device> | null;
+      if (device && typeof device === "object" && isUuid(device.id) && typeof device.name === "string" && typeof device.platform === "string") return device as Device;
     } catch { /* Recover this installation's metadata without touching visits. */ }
   }
   const id = createId();
   const ua = navigator.userAgent;
-  const platform = /Android/i.test(ua) ? "Android" : /iPad|iPhone/i.test(ua) ? "iOS/iPadOS" : /Windows/i.test(ua) ? "Windows" : /Mac/i.test(ua) ? "macOS/iPadOS" : "Browser";
-  const browser = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox/.test(ua) ? "Firefox" : /Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Browser";
-  const device = { id, name: `${platform} · ${id.slice(0, 4)}`, platform: `${platform} / ${browser}` };
-  localStorage.setItem(key, JSON.stringify(device));
+  const platform = detectPlatform(ua);
+  const device = { id, name: `${platform} · ${id.slice(0, 4)}`, platform: `${platform} / ${detectBrowser(ua)}` };
+  localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify(device));
   return device;
 }
 export function renameDevice(name: string): Device {
-  const device = { ...getDevice(), name: name.trim().slice(0, 60) };
-  if (!device.name) throw new Error("Gerätename fehlt.");
-  localStorage.setItem("chaxterlog:device:v1", JSON.stringify(device));
+  const trimmed = name.trim().slice(0, 60);
+  if (!trimmed) throw new Error("Gerätename fehlt.");
+  const device = { ...getDevice(), name: trimmed };
+  localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify(device));
   return device;
 }

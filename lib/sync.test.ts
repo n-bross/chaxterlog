@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { dayKey, undoLastClick, type TrackEvent } from "./tracking.ts";
 import { eventKey, queueVisit, readRecords, type VisitRecord } from "./sync-state.ts";
-import { applySnapshot, displayCounts, orderedPending, synchronize, type Upload } from "./sync.ts";
+import { applySnapshot, displayCounts, orderedPending, SyncError, synchronize, type Upload } from "./sync.ts";
 import { redoLastClick } from "./corrections.ts";
 function storageMock(): Storage {
   const data = new Map<string, string>();
@@ -97,4 +97,50 @@ test("a fresh database replaces a higher cached revision without deleting pendin
   queueVisit(s, visit(2));
   applySnapshot(s, { date: day, epoch: "fresh", u15: 0, o15: 0, revision: 0, targets: [] });
   assert.equal(displayCounts(s, day).u15, 1); assert.deepEqual(readRecords(s).map((r) => r.id), [visit(2).id]);
+});
+
+test("legacy records without `cancelled` are acknowledged instead of re-uploading forever", async () => {
+  const s = storageMock(); s.setItem(eventKey(visit(1)), JSON.stringify(visit(1)));
+  let uploads = 0; const counting: Upload = async (records) => { uploads++; return ack(records); };
+  assert.equal(await synchronize(s, counting), 0);
+  const stored = JSON.parse(s.getItem(eventKey(visit(1)))!);
+  assert.equal(stored.synced, true); assert.equal(stored.cancelled, false);
+  await synchronize(s, counting); assert.equal(uploads, 1);
+});
+test("re-queuing an acknowledged visit keeps its acknowledgement, so a cancellation is subtracted", async () => {
+  const s = storageMock(); queueVisit(s, visit(1));
+  await synchronize(s, async (records) => (await ack(records)).map((a) => ({ ...a, revision: 2 })));
+  queueVisit(s, visit(1), true);
+  assert.equal(readRecords(s)[0].confirmed?.revision, 2);
+  // Revision 2 counts the visit but no longer lists it among the three targets.
+  applySnapshot(s, { date: day, u15: 1, o15: 0, revision: 2, targets: [] });
+  assert.equal(displayCounts(s, day).u15, 0);
+});
+test("a database change drops acknowledgements from the old database for pending intents", () => {
+  const s = storageMock();
+  applySnapshot(s, { date: day, epoch: "old", u15: 5, o15: 0, revision: 100, targets: [{ ...visit(1), cancelled: false }] });
+  undoLastClick(s, day);
+  assert.equal(displayCounts(s, day).u15, 4);
+  applySnapshot(s, { date: day, epoch: "fresh", u15: 3, o15: 0, revision: 1, targets: [] });
+  const [record] = readRecords(s);
+  assert.equal(record.baseline, 0); assert.equal(record.confirmed, undefined); assert.equal(displayCounts(s, day).u15, 3);
+});
+test("a snapshot that already contains a pending upload does not count it twice", () => {
+  const s = storageMock(); queueVisit(s, visit(1));
+  applySnapshot(s, { date: day, u15: 1, o15: 0, revision: 1, targets: [{ ...visit(1), cancelled: false }] });
+  assert.equal(displayCounts(s, day).u15, 1); assert.equal(readRecords(s)[0].synced, false);
+  undoLastClick(s, day); assert.equal(displayCounts(s, day).u15, 0);
+});
+test("malformed sync metadata and cached snapshots are ignored instead of producing NaN", () => {
+  const s = storageMock();
+  s.setItem(eventKey(visit(1)), JSON.stringify({ ...visit(1), cancelled: false, baseline: "invalid", confirmed: null }));
+  s.setItem(`chaxterlog:daily:v1:${day}`, JSON.stringify({ date: day, u15: "7", o15: 0, revision: 9e9, targets: [] }));
+  assert.equal(readRecords(s)[0].baseline, undefined);
+  assert.deepEqual(displayCounts(s, day), { u15: 1, o15: 0 });
+  applySnapshot(s, { date: day, u15: 4, o15: 0, revision: 1, targets: [] });
+  assert.equal(displayCounts(s, day).u15, 5);
+});
+test("an oversized record is a permanent sync error, not a transient retry", async () => {
+  const s = storageMock(); s.setItem(eventKey(visit(1)), JSON.stringify({ ...visit(1), cancelled: false, padding: "x".repeat(120_000) }));
+  await assert.rejects(synchronize(s, ack), (error) => error instanceof SyncError && error.status === 413);
 });

@@ -33,6 +33,9 @@ export interface DiagnosticPayload {
   };
 }
 
+// Network Information API, not available in every browser.
+type NetworkInfo = { effectiveType?: string; type?: string };
+
 export function collectDiagnostics(notes?: string): DiagnosticPayload {
   let device;
   try {
@@ -50,25 +53,20 @@ export function collectDiagnostics(notes?: string): DiagnosticPayload {
 
   const unsynced = records.filter((r) => !r.synced);
   const today = dayKey();
-  let todayCounts = { u15: 0, o15: 0 };
-  for (const r of records) {
-    if (dayKey(new Date(r.timestamp)) === today && !r.cancelled) {
-      if (r.group === "u15") todayCounts.u15++;
-      if (r.group === "o15") todayCounts.o15++;
-    }
+  let todayCounts: { u15: number; o15: number } | null = null;
+  try { if (typeof localStorage !== "undefined") todayCounts = displayCounts(localStorage, today); } catch { /* Fall back to the raw local records below. */ }
+  if (!todayCounts) {
+    todayCounts = { u15: 0, o15: 0 };
+    for (const r of records) if (dayKey(new Date(r.timestamp)) === today && !r.cancelled) todayCounts[r.group]++;
   }
 
-  try { if (typeof localStorage !== "undefined") todayCounts = displayCounts(localStorage, today); } catch { /* Keep diagnostic fallback when storage is unavailable. */ }
-
-  const nav = typeof navigator !== "undefined" ? navigator : undefined;
+  const nav = typeof navigator !== "undefined" ? navigator as Navigator & { connection?: NetworkInfo; mozConnection?: NetworkInfo; webkitConnection?: NetworkInfo } : undefined;
   const win = typeof window !== "undefined" ? window : undefined;
-
-  // @ts-expect-error network connection API
   const connection = nav?.connection || nav?.mozConnection || nav?.webkitConnection;
 
   return {
     notes: notes?.trim() || "",
-    appVersion: typeof document !== "undefined" ? document.documentElement.dataset.version || "1.0.0" : "1.0.0",
+    appVersion: process.env.NEXT_PUBLIC_APP_VERSION || undefined,
     isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     deviceId: device?.id,
     deviceName: device?.name,
@@ -98,8 +96,8 @@ export function collectDiagnostics(notes?: string): DiagnosticPayload {
 }
 
 export async function sendDiagnosticReport(notes?: string): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const payload = collectDiagnostics(notes);
   try {
+    const payload = collectDiagnostics(notes);
     const { convex } = await import("./convex-client");
     const { api } = await import("@/convex/_generated/api");
     return await convex.mutation(api.support.send, { payload: JSON.stringify(payload) });

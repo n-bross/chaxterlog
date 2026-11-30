@@ -1,7 +1,7 @@
 "use client";
 import { convex, waitForConnection } from "@/lib/convex-client";
 import { api } from "@/convex/_generated/api";
-import { synchronize } from "@/lib/sync";
+import { SyncError, synchronize } from "@/lib/sync";
 import Link from "next/link";
 import { AccordionSection } from "./interior/accordion";
 import { LoadingButton } from "./interior/loading-button";
@@ -15,6 +15,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { getDevice, renameDevice, type Device } from "@/lib/device";
 import { readRecords } from "@/lib/sync-state";
+import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
@@ -23,22 +24,30 @@ export default function Account({ user }: { user: { username: string; role: stri
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<"device" | "password" | "logout" | null>(null);
   const [newPassword, setNewPassword] = useState("");
-  const [localClicks, setLocalClicks] = useState(0);
+  // null: not read yet or storage unavailable, never reported as "all transferred".
+  const [localClicks, setLocalClicks] = useState<number | null>(null);
 
   // Support / Diagnostic state
   const [supportNotes, setSupportNotes] = useState("");
   const [supportBusy, setSupportBusy] = useState(false);
   const [supportMsg, setSupportMsg] = useState("");
 
+  function countLocalClicks() {
+    try { setLocalClicks(readRecords(window.localStorage).filter((record) => !record.synced).length); }
+    catch { setLocalClicks(null); }
+  }
+
   useEffect(() => {
     try {
       setDevice(getDevice());
-      if (typeof window !== "undefined") {
-        setLocalClicks(readRecords(window.localStorage).filter((record) => !record.synced).length);
-      }
     } catch {
       setMessage("Browserspeicher nicht verfügbar.");
     }
+    countLocalClicks();
+    // Other tabs change the queue too.
+    const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) countLocalClicks(); };
+    window.addEventListener("storage", storage);
+    return () => window.removeEventListener("storage", storage);
   }, []);
 
   async function saveDevice(event: FormEvent<HTMLFormElement>) {
@@ -66,12 +75,19 @@ export default function Account({ user }: { user: { username: string; role: stri
     setMessage("");
     const form = event.currentTarget;
     const values = new FormData(form);
-    const { error } = await authClient.changePassword({
-      currentPassword: String(values.get("current")),
-      newPassword: String(values.get("new")),
-      revokeOtherSessions: true,
-    });
-    setBusy(null);
+    let error: { message?: string } | null;
+    try {
+      ({ error } = await authClient.changePassword({
+        currentPassword: String(values.get("current")),
+        newPassword: String(values.get("new")),
+        revokeOtherSessions: true,
+      }));
+    } catch {
+      setMessage("Passwort konnte nicht geändert werden. Bitte Verbindung prüfen.");
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (error) {
       setMessage(
         error.message?.includes("current password")
@@ -96,9 +112,12 @@ export default function Account({ user }: { user: { username: string; role: stri
       const { error } = await authClient.signOut();
       if (error) throw new Error("logout failed");
       window.location.assign("/login");
-    } catch {
-      setMessage("Abmelden benötigt eine Verbindung und vollständig synchronisierte Klicks.");
+    } catch (error) {
+      // E.g. clicks of another account: reconnecting would not help, so show that guidance.
+      setMessage(error instanceof SyncError ? error.message : "Abmelden benötigt eine Verbindung und vollständig synchronisierte Klicks.");
       setBusy(null);
+    } finally {
+      countLocalClicks();
     }
   }
 
@@ -127,7 +146,7 @@ export default function Account({ user }: { user: { username: string; role: stri
           <span className="meta">Angemeldet als</span>
           <span className="account-username">{user.username}</span>
           <span className="status-pill account-role-pill">{user.role === "admin" ? "Administrator" : "Mitarbeiter"}</span>
-          <span className="account-sync-line">{localClicks ? `${localClicks} ${localClicks === 1 ? "Klick wartet" : "Klicks warten"} auf Übertragung` : "Alle Klicks übertragen"}</span>
+          <span className="account-sync-line">{localClicks === null ? "Übertragungsstand unbekannt" : localClicks ? `${localClicks} ${localClicks === 1 ? "Klick wartet" : "Klicks warten"} auf Übertragung` : "Alle Klicks übertragen"}</span>
         </div>
         <div className="account-btn-group">
           {user.role === "admin" && (
@@ -205,7 +224,7 @@ export default function Account({ user }: { user: { username: string; role: stri
         meta="Hilfe"
       >
         <p className="muted">
-          Übermittelt Systeminformationen (Browser, Verbindungsstatus, anstehende Synchronisierungen) direkt an das Admin-Panel, um Störungen schnell zu beheben.
+          Übermittelt Systeminformationen (Browser, Gerät, Verbindungsstatus), die heutigen Zählstände und bis zu 20 noch nicht übertragene Klicks (Altersgruppe und Zeitpunkt) direkt an das Admin-Panel, um Störungen schnell zu beheben.
         </p>
 
         {supportMsg && (
@@ -219,11 +238,13 @@ export default function Account({ user }: { user: { username: string; role: stri
             e.preventDefault();
             setSupportBusy(true);
             setSupportMsg("");
-            const res = await sendDiagnosticReport(supportNotes);
+            const sent = supportNotes;
+            const res = await sendDiagnosticReport(sent).catch(() => ({ ok: false, error: undefined }));
             setSupportBusy(false);
             if (res.ok) {
               setSupportMsg("Diagnosebericht erfolgreich gesendet. Der Administrator sieht die Meldung.");
-              setSupportNotes("");
+              // Keep text typed while the report was being sent.
+              setSupportNotes((current) => current === sent ? "" : current);
             } else {
               setSupportMsg(res.error || "Konnte Diagnosebericht nicht senden.");
             }

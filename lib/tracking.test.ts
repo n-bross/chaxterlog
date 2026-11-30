@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { backfillTime, dayKey, isTrackEvent, readCounts, undoLastClick, STORAGE_PREFIX } from "./tracking.ts";
+import { backfillTime, dayKey, isTrackEvent, readCounts, readEvents, undoLastClick, STORAGE_PREFIX } from "./tracking.ts";
 
 const event = { id: "e3d907b1-05aa-4eac-89a0-34c7e514bc01", group: "u15", timestamp: "2026-10-17T12:00:00.000Z" };
 function storageMock(entries: Record<string, string>): Storage {
@@ -102,4 +102,18 @@ test("failed cancellation write leaves counts intact and reports an error", () =
   storage.setItem = () => { throw new Error("Storage blocked"); };
   assert.throws(() => undoLastClick(storage, "2026-10-17"), /Storage blocked/);
   assert.deepEqual(readCounts(storage, "2026-10-17"), { u15: 1, o15: 0 });
+});
+
+test("visits with the same order: undo and the event list agree on the latest", () => {
+  const ids = ["e3d907b1-05aa-4eac-89a0-34c7e514bc0a", "e3d907b1-05aa-4eac-89a0-34c7e514bc0b"];
+  for (const entries of [ids, [...ids].reverse()]) {
+    const storage = storageMock(Object.fromEntries(entries.map((id) => [`${STORAGE_PREFIX}2026-10-17:${id}`, JSON.stringify({ ...event, id, order: 5 })])));
+    assert.equal(readEvents(storage)[0].id, ids[1]);
+    assert.equal(undoLastClick(storage, "2026-10-17")?.id, ids[1]);
+  }
+});
+
+test("only a boolean `true` cancels a stored visit", () => {
+  const storage = storageMock({ [`${STORAGE_PREFIX}2026-10-17:${event.id}`]: JSON.stringify({ ...event, cancelled: "false" }) });
+  assert.equal(readCounts(storage, "2026-10-17").u15, 1); assert.equal(readEvents(storage).length, 1);
 });

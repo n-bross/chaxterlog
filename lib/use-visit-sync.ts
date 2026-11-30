@@ -5,6 +5,7 @@ import { api } from "@/convex/_generated/api";
 import { LOCAL_CHANGE, SyncError, synchronize } from "./sync";
 import { getDevice } from "./device";
 import { readRecords } from "./sync-state";
+import { STORAGE_PREFIX } from "./tracking";
 import { errorMessage } from "./errors";
 export type SyncState = { state: "connecting" | "synced" | "pending" | "retrying" | "offline" | "conflict"; pending: number; message?: string };
 // A rejected upload (e.g. many devices writing the same day at once) is retried without waiting for the next click.
@@ -32,7 +33,14 @@ function useQueueSync(onChange: () => void): SyncState {
         if (!navigator.onLine || !connection.isWebSocketConnected) { setStatus({ state: "offline", pending }); return; }
         if (pending) {
           const actor = await client.query(api.auth.currentUser, {});
-          const left = await synchronize(localStorage, (records) => client.mutation(api.visits.upload, { records }), getDevice(), actor?.id);
+          if (stopped) return;
+          // Without an active account the upload would be rejected or mislabel the queue's owner.
+          if (!actor) { setStatus({ state: "conflict", pending, message: "Aktives Benutzerkonto erforderlich. Bitte neu anmelden." }); return; }
+          // A torn-down flush (logout, reconnect) must not submit further batches.
+          const left = await synchronize(localStorage, (records) => {
+            if (stopped) throw new Error("Synchronisierung abgebrochen.");
+            return client.mutation(api.visits.upload, { records });
+          }, getDevice(), actor.id);
           if (!stopped) setStatus({ state: left ? "pending" : "synced", pending: left });
         }
         attempts = 0;
@@ -53,17 +61,22 @@ function useQueueSync(onChange: () => void): SyncState {
       }
     }
     const changed = () => { onChange(); void flush(); };
+    // Consumers already listen to LOCAL_CHANGE themselves; only upload here.
+    const localChange = () => { void flush(); };
+    const offline = () => { setStatus({ state: "offline", pending: safePendingCount() }); };
     const visible = () => { if (document.visibilityState === "visible") changed(); };
-    const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith("chaxterlog:event:")) changed(); };
+    const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) changed(); };
     void flush();
-    window.addEventListener(LOCAL_CHANGE, changed);
+    window.addEventListener(LOCAL_CHANGE, localChange);
     window.addEventListener("online", changed);
+    window.addEventListener("offline", offline);
     window.addEventListener("focus", changed);
     window.addEventListener("storage", storage);
     document.addEventListener("visibilitychange", visible);
-    return () => { stopped = true; clearTimeout(retryTimer); window.removeEventListener(LOCAL_CHANGE, changed); window.removeEventListener("online", changed); window.removeEventListener("focus", changed); window.removeEventListener("storage", storage); document.removeEventListener("visibilitychange", visible); };
+    return () => { stopped = true; clearTimeout(retryTimer); window.removeEventListener(LOCAL_CHANGE, localChange); window.removeEventListener("online", changed); window.removeEventListener("offline", offline); window.removeEventListener("focus", changed); window.removeEventListener("storage", storage); document.removeEventListener("visibilitychange", visible); };
   }, [client, isAuthenticated, connection.isWebSocketConnected, onChange]);
-  return status;
+  // Never show the previous session's result (e.g. a conflict) after the sign-in is gone.
+  return isAuthenticated ? status : { state: "connecting", pending: 0 };
 }
 
 const QUEUE_CHANGE = "chaxterlog:queue-ack";
