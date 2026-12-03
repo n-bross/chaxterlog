@@ -11,6 +11,7 @@ import ChaxterLogo from "./chaxter-logo";
 import { LoadingButton } from "./interior/loading-button";
 import { OtpInput, type OtpInputHandle } from "./interior/otp-input";
 import QrScanner from "./qr-scanner";
+import LegalLinks from "./legal-links";
 
 function signInFailure(error: { status?: number; code?: string; message?: string }, setup: boolean) {
   if (setup) return "Admin ist eingerichtet. Bitte über /login anmelden.";
@@ -147,6 +148,7 @@ export default function LoginForm({ setup = false }: { setup?: boolean }) {
             <QrScanner open={scanning} onClose={() => setScanning(false)} />
           </>
         )}
+        <LegalLinks />
       </div>
     </main>
   );

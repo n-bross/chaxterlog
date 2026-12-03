@@ -17,6 +17,7 @@ import { getDevice, renameDevice, type Device } from "@/lib/device";
 import { readRecords } from "@/lib/sync-state";
 import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
+import LegalLinks from "./legal-links";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
   const { data: session } = authClient.useSession();
@@ -270,6 +271,7 @@ export default function Account({ user }: { user: { username: string; role: stri
           </LoadingButton>
         </form>
       </AccordionSection>
+      <LegalLinks />
     </main>
   );
 }
