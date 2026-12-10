@@ -126,6 +126,19 @@ Mitarbeiter können in der Statistik über „Liste (CSV)“ die Tageswerte des 
 
 `GET /api/admin/export?format=csv|daily|monthly|json&from=YYYY-MM-DD&to=YYYY-MM-DD` ist die verbleibende Download-Route. Sie prüft serverseitig die Sitzung und für Einzelbesuche/JSON zusätzlich die Admin-Rolle; die Convex-Abfragen erzwingen denselben Zugriffsschutz. Der Download wird aus begrenzten Seiten gestreamt; Änderungen während eines langen Exports können zwischen Seiten sichtbar werden. CSV verwendet UTF-8 mit BOM, Semikolon, korrektes Quoting und Schutz vor Tabellenformeln. Downloads sind nicht cachebar. Grafikexporte der Statistik bleiben lokal im Browser möglich.
 
+## Branches: dev → main
+
+- `dev` ist der Arbeitsbranch. Hier wird direkt gepusht. Jeder Push startet die CI (`.github/workflows/ci.yml`: Typprüfung, Tests, Rechtstexte, Build mit Platzhalter-Adressen, ohne Convex-Zugriff).
+- `main` ist die Produktion. Direktes Pushen ist gesperrt. Änderungen kommen nur per Pull Request `dev → main`, und der lässt sich erst mergen, wenn der Check `test` grün ist. Merge-Methode: „Create a merge commit“. Erst der Merge löst das Vercel- und Convex-Produktionsdeployment aus.
+
+```bash
+git switch dev && git pull
+# ... ändern, lokal prüfen: npm run typecheck && npm test
+git push                                   # CI läuft
+gh pr create --base main --head dev --fill # wenn dev gut ist
+gh pr merge --merge --auto                 # mergt automatisch, sobald die CI grün ist
+```
+
 ## Prüfung und Deployment
 
 ```bash
@@ -160,7 +173,7 @@ Für Vercel:
 
    Den lokal gespeicherten Einmallink öffnen und das Passwort setzen. Der CLI-Zugang muss zum vorgesehenen Projekt gehören.
 
-Produktionsadresse: https://chaxterlog.jufo-grafing.de. `main` ist der einzige Veröffentlichungsbranch. Änderungen auf `main` werden über die bestehende GitHub-Verbindung von Vercel gebaut und gemeinsam mit den Convex-Funktionen veröffentlicht. Automatische Preview-Deployments sind im Vercel-Projekt deaktiviert; das separate Projekt `chaxterlog-staging` wird nicht mehr verwendet.
+Produktionsadresse: https://chaxterlog.jufo-grafing.de. `main` ist der einzige Veröffentlichungsbranch (Änderungen nur per Pull Request von `dev`, siehe oben). Änderungen auf `main` werden über die bestehende GitHub-Verbindung von Vercel gebaut und gemeinsam mit den Convex-Funktionen veröffentlicht. Automatische Preview-Deployments sind im Vercel-Projekt deaktiviert; das separate Projekt `chaxterlog-staging` wird nicht mehr verwendet.
 
 Bei Domainwechsel `SITE_URL` im richtigen Convex-Deployment und die öffentlichen Website-Variablen aktualisieren.
 
