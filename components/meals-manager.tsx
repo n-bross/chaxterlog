@@ -12,6 +12,7 @@ import {
   buildCookNotification,
   formatMealDate,
   formatWeekRange,
+  groupMealsByWeek,
   isAllowedRecipeType,
   MEAL_ALLERGENS_MAX,
   MEAL_DESC_MAX,
@@ -475,7 +476,7 @@ export default function MealsManager() {
   const removeMeal = useMutation(api.meals.remove);
 
   const [publicUrl, setPublicUrl] = useState("/essen");
-  const [view, setView] = useState<"week" | "upcoming" | "past" | "season">("week");
+  const [view, setView] = useState<"upcoming" | "week" | "season" | "past">("upcoming");
   const [activeWeek, setActiveWeek] = useState(() => weekStart(dayKey()));
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [notifyMealId, setNotifyMealId] = useState<string | null>(null);
@@ -522,6 +523,9 @@ export default function MealsManager() {
         .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
     [meals, todayStr]
   );
+
+  const upcomingGroups = useMemo(() => groupMealsByWeek(upcoming, todayStr), [upcoming, todayStr]);
+  const pastGroups = useMemo(() => groupMealsByWeek(past, todayStr), [past, todayStr]);
 
   const mealsByDate = useMemo(() => {
     const map = new Map<string, StaffMeal[]>();
@@ -819,11 +823,11 @@ export default function MealsManager() {
           className="events-view-switch"
           label="Ansicht"
           value={view}
-          onValueChange={(value) => setView(value as "week" | "upcoming" | "past" | "season")}
+          onValueChange={(value) => setView(value as "upcoming" | "week" | "season" | "past")}
           options={[
-            { value: "week", label: "Wochenplan" },
-            { value: "season", label: "Saison & Angebote" },
             { value: "upcoming", label: `Kommend (${upcoming.length})` },
+            { value: "week", label: "Wochenraster" },
+            { value: "season", label: "Saison & Angebote" },
             { value: "past", label: `Vergangen (${past.length})` },
           ]}
         />
@@ -905,8 +909,21 @@ export default function MealsManager() {
               : "Keine vergangenen Gerichte."}
           </p>
         ) : (
-          <div className="meal-staff-list">
-            {(view === "upcoming" ? upcoming : past).map((meal) => renderMealRow(meal, true))}
+          <div className="meal-staff-weeks">
+            {(view === "upcoming" ? upcomingGroups : pastGroups).map((group) => (
+              <section key={group.weekMonday} className={`meal-staff-week-group ${group.isCurrentWeek ? "" : "is-other-week"}`}>
+                <div className="meal-week-divider">
+                  <div className="meal-week-divider-main">
+                    <span className={`meal-week-kw tnum ${group.isCurrentWeek ? "" : "is-new"}`}>{group.kw}</span>
+                    <h4 className="meal-week-title">{group.heading}</h4>
+                  </div>
+                  <span className="meal-week-span tnum">{group.range}</span>
+                </div>
+                <div className="meal-staff-list">
+                  {group.items.map((meal) => renderMealRow(meal, true))}
+                </div>
+              </section>
+            ))}
           </div>
         )}
       </section>
