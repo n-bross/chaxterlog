@@ -233,6 +233,14 @@ export default function AdminPanel() {
         </aside>
       )}
 
+      <Link href="/essen/verwalten" className="manage-events-link meal-shortcut-card">
+        <span>
+          <strong>Essensplanung &amp; QR-Code</strong>
+          <small>Gerichte für einzelne Tage anlegen und Essensanmeldungen verwalten</small>
+        </span>
+        <span aria-hidden="true">→</span>
+      </Link>
+
       {/* Support & Diagnosemeldungen */}
       <AccordionSection
         title="Support & Diagnosemeldungen"

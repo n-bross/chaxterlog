@@ -9,8 +9,10 @@ export default function Page() {
   return (
     <LegalPage title="Datenschutz">
       <p>
-        ChaxterLog ist die Besucherzählung des Schülercafés Grafing. Die App wird nur vom Team genutzt; Besucherinnen und
-        Besucher des Cafés werden ausschließlich anonym gezählt. Hier erfährst du, welche Daten dabei verarbeitet werden.
+        ChaxterLog ist die Besucherzählung und Essensplanung des Schülercafés Grafing. Die Zähl- und Verwaltungsfunktionen
+        werden nur vom Team genutzt; Besucherinnen und Besucher des Cafés werden dabei ausschließlich anonym gezählt. Über die
+        öffentliche Seite <code>/essen</code> (per QR-Code) können sich Besucherinnen und Besucher freiwillig mit Namen für
+        angebotene Gerichte eintragen. Hier erfährst du, welche Daten dabei verarbeitet werden.
       </p>
 
       <h2>1. Verantwortlicher</h2>
@@ -47,10 +49,32 @@ export default function Page() {
         Pro Besuch wird nur gespeichert, ob die Person unter oder über 15 Jahre alt ist (U15/Ü15), dazu Datum und Uhrzeit.
         Es werden <strong>keine Namen, Fotos oder sonstigen Angaben zu Besucherinnen und Besuchern</strong> erfasst. Diese
         Zählungen sind keine personenbezogenen Daten. Zur Nachvollziehbarkeit wird zu jedem Eintrag vermerkt, welches
-        Teammitglied und welches Gerät ihn erfasst oder korrigiert hat (siehe Nr. 5).
+        Teammitglied und welches Gerät ihn erfasst oder korrigiert hat (siehe Nr. 6).
       </p>
 
-      <h2>5. Konten des Teams und Anmeldung</h2>
+      <h2>5. Öffentliche Essensanmeldung (/essen)</h2>
+      <p>
+        Wenn das Schülercafé gekochtes Essen anbietet, können sich Besucherinnen und Besucher über einen QR-Code auf{" "}
+        <code>/essen</code> freiwillig für einzelne Tage und Gerichte anmelden. Verarbeitet werden:
+      </p>
+      <ul>
+        <li>der freiwillig eingegebene Name (Vorname oder Spitzname);</li>
+        <li>das gewählte Gericht bzw. Datum und der Zeitpunkt der Anmeldung;</li>
+        <li>ein zufälliger Abmeldeschlüssel (auf dem Server nur als SHA-256-Hash gespeichert), damit die eigene Anmeldung über dasselbe Gerät wieder zurückgenommen werden kann.</li>
+      </ul>
+      <p>
+        <strong>Sichtbarkeit:</strong> Eingegebene Namen werden auf der öffentlichen Seite <code>/essen</code>{" "}
+        <strong>nicht</strong> angezeigt; öffentlich ist nur die Gesamtanzahl der Anmeldungen sichtbar. Die Namensliste sehen
+        ausschließlich angemeldete Teammitglieder.
+      </p>
+      <p>
+        <strong>Zweck und Rechtsgrundlage:</strong> Planung der benötigten Essensmengen auf Grundlage der freiwilligen
+        Eintragung (Art. 6 Abs. 1 lit. a bzw. lit. b DSGVO). <strong>Speicherdauer:</strong> Eine Anmeldung kann bis zum
+        Anmeldeschluss direkt über dasselbe Gerät wieder abgemeldet werden; das Team löscht die Namenslisten bzw. vergangene
+        Gerichte, sobald sie für die Durchführung nicht mehr benötigt werden.
+      </p>
+
+      <h2>6. Konten des Teams und Anmeldung</h2>
       <p>
         Nur Teammitglieder haben ein Konto; Konten werden von der Administration angelegt, eine Selbstregistrierung gibt es
         nicht. Verarbeitet werden:
@@ -78,7 +102,7 @@ export default function Page() {
         gelöscht wird.
       </p>
 
-      <h2>6. Cookies</h2>
+      <h2>7. Cookies</h2>
       <p>Die App setzt ausschließlich technisch notwendige Cookies für die Anmeldung (bei HTTPS mit dem Präfix <code>__Secure-</code>):</p>
       <ul>
         <li><code>better-auth.session_token</code> – hält dich angemeldet; Laufzeit 30 Tage, verlängert sich bei Nutzung.</li>
@@ -90,17 +114,18 @@ export default function Page() {
         Einwilligung ist nicht nötig. Es gibt keine Analyse-, Tracking- oder Werbe-Cookies.
       </p>
 
-      <h2>7. Lokale Speicherung im Browser und Offline-Betrieb</h2>
+      <h2>8. Lokale Speicherung im Browser und Offline-Betrieb</h2>
       <p>
         Damit auch ohne Internetverbindung gezählt werden kann, speichert die App Zählungen zunächst im lokalen Speicher des
         Browsers (localStorage, Einträge <code>chaxterlog:event:…</code>) und überträgt sie, sobald eine Verbindung besteht.
-        Außerdem werden dort die zufällige Geräte-ID und der Gerätename (<code>chaxterlog:device:v1</code>) sowie im
-        Sitzungsspeicher ein Hinweis auf laufende App-Updates abgelegt. Diese Speicherung ist für die Funktion der App unbedingt
-        erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Du kannst die Daten über die Browsereinstellungen löschen; noch nicht übertragene
-        Zählungen gehen dabei verloren.
+        Außerdem werden dort die zufällige Geräte-ID und der Gerätename (<code>chaxterlog:device:v1</code>), bei Nutzung der
+        Essensanmeldung die eigene Anmeldebestätigung samt Abmeldeschlüssel (<code>chaxterlog:meal-signups:v1</code>,{" "}
+        <code>chaxterlog:meal-name:v1</code>) sowie im Sitzungsspeicher ein Hinweis auf laufende App-Updates abgelegt. Diese
+        Speicherung ist für die Funktion der App unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Du kannst die Daten über
+        die Browsereinstellungen löschen; noch nicht übertragene Zählungen gehen dabei verloren.
       </p>
 
-      <h2>8. Anmeldung per QR-Code (Kamera)</h2>
+      <h2>9. Anmeldung per QR-Code (Kamera)</h2>
       <p>
         Bei der Anmeldung per QR-Code fragt der Browser nach Zugriff auf die Kamera. Das Kamerabild wird ausschließlich lokal im
         Browser ausgewertet, um den QR-Code zu erkennen; es wird weder gespeichert noch übertragen. Übertragen wird nur der im
@@ -108,13 +133,13 @@ export default function Page() {
         beendet. Den Kamerazugriff kannst du in den Browsereinstellungen jederzeit widerrufen.
       </p>
 
-      <h2>9. Schriftarten</h2>
+      <h2>10. Schriftarten</h2>
       <p>
         Die Schriftarten werden zusammen mit der App von unserem Hosting-Anbieter ausgeliefert; es werden keine Verbindungen zu
         Google oder anderen Drittanbietern aufgebaut.
       </p>
 
-      <h2>10. Deine Rechte</h2>
+      <h2>11. Deine Rechte</h2>
       <ul>
         <li>Auskunft (Art. 15 DSGVO)</li>
         <li>Berichtigung (Art. 16 DSGVO)</li>
@@ -129,7 +154,7 @@ export default function Page() {
         Nachricht an die oben genannte E-Mail-Adresse genügt.
       </p>
 
-      <h2>11. Beschwerderecht bei der Aufsichtsbehörde</h2>
+      <h2>12. Beschwerderecht bei der Aufsichtsbehörde</h2>
       <p>
         Du hast das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren. Zuständig ist das Bayerische Landesamt für
         Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach,{" "}

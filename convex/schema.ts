@@ -13,4 +13,22 @@ export default defineSchema({
   // Personal tokens for phone shortcuts and widgets; only the SHA-256 hash is stored.
   apiTokens: defineTable({ userId: v.string(), name: v.string(), tokenHash: v.string(), hint: v.string(), deviceId: v.string(), createdAt: v.number(), lastUsedAt: v.optional(v.number()) }).index("hash", ["tokenHash"]).index("user", ["userId"]),
   setup: defineTable({ key: v.literal("admin"), tokenHash: v.string(), expiresAt: v.number(), completed: v.boolean() }).index("key", ["key"]),
+  // Public meal signups reachable via QR code (/essen) and managed by staff (/essen/verwalten).
+  meals: defineTable({
+    id: v.string(),
+    date: v.string(),
+    title: v.string(),
+    description: v.optional(v.string()),
+    closed: v.boolean(),
+    signupCount: v.number(),
+    createdAt: v.string(),
+    createdBy: v.string(),
+  }).index("by_uuid", ["id"]).index("by_date", ["date"]),
+  mealSignups: defineTable({
+    id: v.string(),
+    mealId: v.id("meals"),
+    name: v.string(),
+    cancelTokenHash: v.string(),
+    createdAt: v.number(),
+  }).index("by_uuid", ["id"]).index("by_mealId", ["mealId"]).index("by_mealId_and_cancelTokenHash", ["mealId", "cancelTokenHash"]),
 });
