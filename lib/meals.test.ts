@@ -1,11 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildBccMailtoHref,
+  buildCookNotification,
   formatMealDate,
+  formatWeekRange,
+  isAllowedRecipeType,
   MEAL_SIGNUPS_STORAGE_KEY,
   normalizeMealName,
+  normalizeOptionalEmail,
+  normalizeOptionalPhone,
   readLocalMealSignups,
   relativeDayBadge,
+  weekDays,
+  weekStart,
   writeLocalMealSignups,
 } from "./meals.ts";
 
@@ -27,6 +35,27 @@ test("normalizeMealName bereinigt Leerzeichen und Steuerzeichen", () => {
   assert.equal(normalizeMealName("Mia\u0000-Lena"), "Mia -Lena");
 });
 
+test("optionale E-Mail und Telefonnummer werden validiert und normalisiert", () => {
+  assert.deepEqual(normalizeOptionalEmail(""), { value: undefined, invalid: false });
+  assert.deepEqual(normalizeOptionalEmail("  Max@Example.DE "), { value: "max@example.de", invalid: false });
+  assert.deepEqual(normalizeOptionalEmail("kein-at"), { value: undefined, invalid: true });
+
+  assert.deepEqual(normalizeOptionalPhone(""), { value: undefined, invalid: false });
+  assert.deepEqual(normalizeOptionalPhone(" +49 170 1234567 "), { value: "+49 170 1234567", invalid: false });
+  assert.deepEqual(normalizeOptionalPhone("123"), { value: undefined, invalid: true });
+  assert.deepEqual(normalizeOptionalPhone("abc-123456"), { value: undefined, invalid: true });
+});
+
+test("isAllowedRecipeType akzeptiert nur PDF und erlaubte Bildformate", () => {
+  assert.equal(isAllowedRecipeType("application/pdf"), true);
+  assert.equal(isAllowedRecipeType("image/jpeg"), true);
+  assert.equal(isAllowedRecipeType("image/png"), true);
+  assert.equal(isAllowedRecipeType("image/webp"), true);
+  assert.equal(isAllowedRecipeType("text/html"), false);
+  assert.equal(isAllowedRecipeType("image/svg+xml"), false);
+  assert.equal(isAllowedRecipeType(undefined), false);
+});
+
 test("formatMealDate formatiert deutsches Datum mit Wochentag", () => {
   const formatted = formatMealDate("2026-12-15");
   assert.match(formatted, /15\.12\.2026/);
@@ -37,6 +66,33 @@ test("relativeDayBadge erkennt Heute, Morgen und andere Tage", () => {
   assert.equal(relativeDayBadge("2026-12-14", "2026-12-13"), "Morgen");
   assert.equal(relativeDayBadge("2026-12-15", "2026-12-13"), null);
   assert.equal(relativeDayBadge("2026-12-12", "2026-12-13"), null);
+});
+
+test("Wochenkalender berechnet Montag bis Sonntag korrekt inkl. Jahreswechsel", () => {
+  // 2026-12-13 is a Sunday -> Monday of that ISO week is 2026-12-07
+  assert.equal(weekStart("2026-12-13"), "2026-12-07");
+  assert.equal(weekStart("2026-12-14"), "2026-12-14");
+  const days = weekDays("2026-12-16");
+  assert.equal(days.length, 7);
+  assert.equal(days[0].date, "2026-12-14");
+  assert.equal(days[6].date, "2026-12-20");
+  assert.equal(formatWeekRange("2026-12-14"), "14.12. – 20.12.2026");
+  assert.equal(formatWeekRange("2026-12-28"), "28.12.2026 – 03.01.2027");
+});
+
+test("Benachrichtigungstext und BCC-Mailto-Link enthalten Uhrzeit, Preis und alle Empfänger", () => {
+  const msg = buildCookNotification(
+    { date: "2026-12-15", time: "15:00 Uhr", price: "2,50 €", title: "Spaghetti", description: "Vegetarisch" },
+    "Bitte pünktlich kommen!"
+  );
+  assert.match(msg.subject, /Spaghetti/);
+  assert.match(msg.body, /15:00 Uhr/);
+  assert.match(msg.body, /2,50 €/);
+  assert.match(msg.body, /Bitte pünktlich kommen!/);
+
+  const href = buildBccMailtoHref(["a@example.de", "b@example.de", "a@example.de"], msg.subject, msg.body);
+  assert.ok(href.startsWith("mailto:?"));
+  assert.match(href, /bcc=a%40example\.de%2Cb%40example\.de/);
 });
 
 test("lokale Anmeldungen werden sauber gespeichert und kaputte Einträge ignoriert", () => {

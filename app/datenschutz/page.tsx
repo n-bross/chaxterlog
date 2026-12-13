@@ -59,19 +59,22 @@ export default function Page() {
       </p>
       <ul>
         <li>der freiwillig eingegebene Name (Vorname oder Spitzname);</li>
+        <li>optional und freiwillig eine E-Mail-Adresse und/oder Telefonnummer, falls eine Benachrichtigung gewünscht ist, sobald das Gericht gekocht wird;</li>
         <li>das gewählte Gericht bzw. Datum und der Zeitpunkt der Anmeldung;</li>
         <li>ein zufälliger Abmeldeschlüssel (auf dem Server nur als SHA-256-Hash gespeichert), damit die eigene Anmeldung über dasselbe Gerät wieder zurückgenommen werden kann.</li>
       </ul>
       <p>
-        <strong>Sichtbarkeit:</strong> Eingegebene Namen werden auf der öffentlichen Seite <code>/essen</code>{" "}
-        <strong>nicht</strong> angezeigt; öffentlich ist nur die Gesamtanzahl der Anmeldungen sichtbar. Die Namensliste sehen
-        ausschließlich angemeldete Teammitglieder.
+        <strong>Sichtbarkeit:</strong> Eingegebene Namen, E-Mail-Adressen und Telefonnummern werden auf der öffentlichen Seite{" "}
+        <code>/essen</code> <strong>nicht</strong> angezeigt; öffentlich sind nur das Gericht (inkl. optionalem Rezept/Allergenhinweis)
+        sowie die Gesamtanzahl der Anmeldungen sichtbar. Die Namens- und Kontaktliste sehen ausschließlich angemeldete Teammitglieder.
       </p>
       <p>
-        <strong>Zweck und Rechtsgrundlage:</strong> Planung der benötigten Essensmengen auf Grundlage der freiwilligen
-        Eintragung (Art. 6 Abs. 1 lit. a bzw. lit. b DSGVO). <strong>Speicherdauer:</strong> Eine Anmeldung kann bis zum
-        Anmeldeschluss direkt über dasselbe Gerät wieder abgemeldet werden; das Team löscht die Namenslisten bzw. vergangene
-        Gerichte, sobald sie für die Durchführung nicht mehr benötigt werden.
+        <strong>Zweck und Rechtsgrundlage:</strong> Planung der benötigten Essensmengen sowie – bei freiwilliger Angabe von
+        E-Mail oder Telefonnummer – einmalige Mitteilung, falls das Gericht stattfindet (Art. 6 Abs. 1 lit. a bzw. lit. b DSGVO).
+        Sofern der automatische E-Mail-Versand aktiviert ist, werden E-Mail-Adresse und Nachrichtentext zum Versand an den
+        eingesetzten E-Mail-Dienst (Resend, Inc.) übermittelt. <strong>Speicherdauer:</strong> Eine Anmeldung kann bis zum
+        Anmeldeschluss direkt über dasselbe Gerät wieder abgemeldet werden; das Team löscht die Namens- und Kontaktlisten bzw.
+        vergangene Gerichte, sobald sie für die Durchführung nicht mehr benötigt werden.
       </p>
 
       <h2>6. Konten des Teams und Anmeldung</h2>
