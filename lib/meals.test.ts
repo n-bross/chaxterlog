@@ -5,7 +5,9 @@ import {
   buildCookNotification,
   formatMealDate,
   formatWeekRange,
+  groupMealsByWeek,
   isAllowedRecipeType,
+  isoWeekNumber,
   MEAL_SIGNUPS_STORAGE_KEY,
   normalizeMealName,
   normalizeOptionalEmail,
@@ -78,6 +80,25 @@ test("Wochenkalender berechnet Montag bis Sonntag korrekt inkl. Jahreswechsel", 
   assert.equal(days[6].date, "2026-12-20");
   assert.equal(formatWeekRange("2026-12-14"), "14.12. – 20.12.2026");
   assert.equal(formatWeekRange("2026-12-28"), "28.12.2026 – 03.01.2027");
+  assert.equal(isoWeekNumber("2026-12-14"), 51);
+  assert.equal(isoWeekNumber("2026-12-21"), 52);
+
+  const grouped = groupMealsByWeek(
+    [
+      { date: "2026-12-15", title: "Pasta" },
+      { date: "2026-12-17", title: "Suppe" },
+      { date: "2026-12-22", title: "Pizza" },
+      { date: "2027-01-05", title: "Chili" },
+    ],
+    "2026-12-14"
+  );
+  assert.equal(grouped.length, 3);
+  assert.equal(grouped[0].heading, "Diese Woche");
+  assert.equal(grouped[0].kw, "KW 51");
+  assert.equal(grouped[0].items.length, 2);
+  assert.equal(grouped[1].heading, "Nächste Woche");
+  assert.equal(grouped[1].kw, "KW 52");
+  assert.equal(grouped[2].heading, "Woche ab 04.01.");
 });
 
 test("Benachrichtigungstext und BCC-Mailto-Link enthalten Uhrzeit, Preis und alle Empfänger", () => {

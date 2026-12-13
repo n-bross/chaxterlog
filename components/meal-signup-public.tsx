@@ -7,7 +7,7 @@ import { dayKey } from "@/lib/tracking";
 import { errorMessage } from "@/lib/errors";
 import {
   formatMealDate,
-  formatWeekRange,
+  groupMealsByWeek,
   MEAL_EMAIL_MAX,
   MEAL_NAME_MAX,
   MEAL_PHONE_MAX,
@@ -17,8 +17,6 @@ import {
   readLocalMealSignups,
   readRememberedMealName,
   relativeDayBadge,
-  shiftIsoDate,
-  weekDays,
   weekStart,
   writeLocalMealSignups,
   writeRememberedMealName,
@@ -99,8 +97,6 @@ function MealFactChips({
 
 export default function MealSignupPublic() {
   const [today, setToday] = useState(() => dayKey());
-  const [activeWeek, setActiveWeek] = useState(() => weekStart(dayKey()));
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [recipeMeal, setRecipeMeal] = useState<PublicMeal | null>(null);
 
   const meals = useQuery(api.meals.publicList, { fromDate: today });
@@ -117,7 +113,6 @@ export default function MealSignupPublic() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorByMeal, setErrorByMeal] = useState<Record<string, string>>({});
   const [noticeByMeal, setNoticeByMeal] = useState<Record<string, string>>({});
-  const [weekInitialized, setWeekInitialized] = useState(false);
 
   useEffect(() => {
     setSavedByMeal(readLocalMealSignups(window.localStorage));
@@ -136,20 +131,6 @@ export default function MealSignupPublic() {
       window.removeEventListener("focus", syncDay);
     };
   }, []);
-
-  // If the current week has no meals yet, default the week calendar to the next scheduled meal's week once loaded.
-  useEffect(() => {
-    if (weekInitialized || !meals) return;
-    setWeekInitialized(true);
-    if (meals.length > 0) {
-      const currentStart = weekStart(today);
-      const currentEnd = shiftIsoDate(currentStart, 6);
-      const hasThisWeek = meals.some((m) => m.date >= currentStart && m.date <= currentEnd);
-      if (!hasThisWeek) {
-        setActiveWeek(weekStart(meals[0].date));
-      }
-    }
-  }, [meals, today, weekInitialized]);
 
   function updateSaved(updater: (prev: Record<string, LocalMealSignup[]>) => Record<string, LocalMealSignup[]>) {
     setSavedByMeal((prev) => {
@@ -385,26 +366,12 @@ export default function MealSignupPublic() {
     );
   }
 
-  const days = useMemo(() => weekDays(activeWeek), [activeWeek]);
-  const weekEnd = days[6].date;
-  const currentWeekMonday = weekStart(today);
-
-  const mealsByDate = useMemo(() => {
-    const map = new Map<string, PublicMeal[]>();
-    for (const meal of meals ?? []) {
-      const list = map.get(meal.date);
-      if (list) list.push(meal);
-      else map.set(meal.date, [meal]);
-    }
-    return map;
-  }, [meals]);
-
-  const weekMeals = useMemo(() => {
-    const list = (meals ?? []).filter((m) => m.date >= activeWeek && m.date <= weekEnd);
-    return selectedDay ? list.filter((m) => m.date === selectedDay) : list;
-  }, [meals, activeWeek, weekEnd, selectedDay]);
-
   const featuredMeal = meals && meals.length > 0 ? meals[0] : null;
+  const featuredWeekMonday = featuredMeal ? weekStart(featuredMeal.date) : null;
+  const remainingWeekGroups = useMemo(
+    () => (meals && meals.length > 1 ? groupMealsByWeek(meals.slice(1), today) : []),
+    [meals, today]
+  );
 
   return (
     <main className="manage-screen meal-public-screen">
@@ -457,135 +424,62 @@ export default function MealSignupPublic() {
             );
           })()}
 
-          {/* Interactive weekly calendar view (Mo–So) to browse and sign up for the whole week. */}
-          <section className="meal-schedule" aria-labelledby="meal-week-heading">
-            <div className="meal-week-header">
-              <div>
-                <h2 id="meal-week-heading" className="meal-schedule-heading">Wochenplan</h2>
-                <span className="meal-week-range tnum">{formatWeekRange(activeWeek)}</span>
-              </div>
-              <div className="meal-week-nav">
-                <button
-                  type="button"
-                  className="period-arrow"
-                  aria-label="Vorherige Woche"
-                  disabled={activeWeek <= currentWeekMonday}
-                  onClick={() => {
-                    setSelectedDay(null);
-                    setActiveWeek(shiftIsoDate(activeWeek, -7));
-                  }}
-                >
-                  ←
-                </button>
-                {activeWeek !== currentWeekMonday && (
-                  <button
-                    type="button"
-                    className="secondary-button btn-small"
-                    onClick={() => {
-                      setSelectedDay(null);
-                      setActiveWeek(currentWeekMonday);
-                    }}
-                  >
-                    Diese Woche
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="period-arrow"
-                  aria-label="Nächste Woche"
-                  onClick={() => {
-                    setSelectedDay(null);
-                    setActiveWeek(shiftIsoDate(activeWeek, 7));
-                  }}
-                >
-                  →
-                </button>
-              </div>
-            </div>
-
-            <div className="meal-week-strip" role="group" aria-label="Wochentage">
-              {days.map((d) => {
-                const count = mealsByDate.get(d.date)?.length ?? 0;
-                const isToday = d.date === today;
-                const isPast = d.date < today;
-                const isSelected = selectedDay === d.date;
+          {/* All remaining upcoming dishes visible at once, cleanly separated into distinct week sections. */}
+          {remainingWeekGroups.length > 0 && (
+            <div className="meal-weeks-stack">
+              {remainingWeekGroups.map((group) => {
+                const isNewWeek = group.weekMonday !== featuredWeekMonday;
                 return (
-                  <button
-                    key={d.date}
-                    type="button"
-                    disabled={isPast}
-                    aria-pressed={isSelected}
-                    className={`meal-day-pill ${count > 0 ? "has-meal" : ""} ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}`}
-                    onClick={() => setSelectedDay(isSelected ? null : d.date)}
+                  <section
+                    key={group.weekMonday}
+                    className={`meal-week-section ${isNewWeek ? "is-new-week" : ""}`}
+                    aria-labelledby={`week-${group.weekMonday}`}
                   >
-                    <span className="meal-day-pill-wd">{d.weekday}</span>
-                    <span className="meal-day-pill-num tnum">{d.dayNum}</span>
-                    <span className="meal-day-pill-dot" aria-hidden="true" />
-                  </button>
+                    <div className="meal-week-divider">
+                      <div className="meal-week-divider-main">
+                        <span className={`meal-week-kw tnum ${isNewWeek ? "is-new" : ""}`}>{group.kw}</span>
+                        <h2 id={`week-${group.weekMonday}`} className="meal-week-title">
+                          {group.isCurrentWeek ? "Weiteres diese Woche" : group.heading}
+                        </h2>
+                      </div>
+                      <span className="meal-week-span tnum">{group.range}</span>
+                    </div>
+
+                    <div className="meal-schedule-list">
+                      {group.items.map((meal) => {
+                        const badge = relativeDayBadge(meal.date, today);
+                        const parts = dateParts(meal.date);
+                        return (
+                          <article key={meal.id} className="meal-schedule-row">
+                            <div className="meal-cal-stamp" aria-label={formatMealDate(meal.date)}>
+                              <span className="meal-cal-day tnum">{parts.day}</span>
+                              <span className="meal-cal-sub">{parts.weekday} {parts.month}</span>
+                            </div>
+                            <div className="meal-schedule-body">
+                              <div className="meal-schedule-head">
+                                <div className="meal-schedule-title-wrap">
+                                  <h3>{meal.title}</h3>
+                                  {badge && <span className="status-pill active">{badge}</span>}
+                                  {meal.confirmed && <span className="status-pill meal-cooked-pill">Wird gekocht</span>}
+                                </div>
+                                <span className={`meal-row-count tnum ${meal.closed ? "is-closed" : ""}`}>
+                                  {meal.closed ? "Geschlossen" : countLabel(meal.signupCount)}
+                                </span>
+                              </div>
+                              <MealFactChips meal={meal} featured={false} onOpenRecipe={setRecipeMeal} />
+                              {meal.description && <p className="meal-schedule-desc">{meal.description}</p>}
+                              {meal.closed && <p className="meal-closed-count tnum">{countLabel(meal.signupCount)}</p>}
+                              {renderSignupControls(meal, false)}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
             </div>
-
-            {weekMeals.length === 0 ? (
-              <div className="meal-week-empty">
-                <p className="muted">
-                  {selectedDay
-                    ? `Am ${formatMealDate(selectedDay)} ist kein Gericht eingetragen.`
-                    : "In dieser Woche ist kein Gericht eingetragen."}
-                </p>
-                {selectedDay ? (
-                  <button type="button" className="secondary-button btn-small" onClick={() => setSelectedDay(null)}>
-                    Ganze Woche anzeigen
-                  </button>
-                ) : (
-                  (() => {
-                    const nextLater = (meals ?? []).find((m) => m.date > weekEnd) ?? featuredMeal;
-                    if (!nextLater || weekStart(nextLater.date) === activeWeek) return null;
-                    return (
-                      <button
-                        type="button"
-                        className="secondary-button btn-small"
-                        onClick={() => setActiveWeek(weekStart(nextLater.date))}
-                      >
-                        Zur Woche mit „{nextLater.title}“
-                      </button>
-                    );
-                  })()
-                )}
-              </div>
-            ) : (
-              <div className="meal-schedule-list">
-                {weekMeals.map((meal) => {
-                  const badge = relativeDayBadge(meal.date, today);
-                  const parts = dateParts(meal.date);
-                  return (
-                    <article key={meal.id} className="meal-schedule-row">
-                      <div className="meal-cal-stamp" aria-label={formatMealDate(meal.date)}>
-                        <span className="meal-cal-day tnum">{parts.day}</span>
-                        <span className="meal-cal-sub">{parts.weekday} {parts.month}</span>
-                      </div>
-                      <div className="meal-schedule-body">
-                        <div className="meal-schedule-head">
-                          <div className="meal-schedule-title-wrap">
-                            <h3>{meal.title}</h3>
-                            {badge && <span className="status-pill active">{badge}</span>}
-                            {meal.confirmed && <span className="status-pill meal-cooked-pill">Wird gekocht</span>}
-                          </div>
-                          <span className={`meal-row-count tnum ${meal.closed ? "is-closed" : ""}`}>
-                            {meal.closed ? "Geschlossen" : countLabel(meal.signupCount)}
-                          </span>
-                        </div>
-                        <MealFactChips meal={meal} featured={false} onOpenRecipe={setRecipeMeal} />
-                        {meal.description && <p className="meal-schedule-desc">{meal.description}</p>}
-                        {meal.closed && <p className="meal-closed-count tnum">{countLabel(meal.signupCount)}</p>}
-                        {renderSignupControls(meal, false)}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          )}
         </>
       )}
 

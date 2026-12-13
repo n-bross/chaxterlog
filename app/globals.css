@@ -1971,51 +1971,48 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .meal-inline-notice { margin: 0; font-size: 13px; font-weight: 600; color: var(--moss); }
 .meal-hero .meal-inline-notice { color: var(--yellow); }
 
-/* Additional upcoming days: weekly calendar strip + quiet editorial menu board. */
-.meal-schedule { display: flex; flex-direction: column; gap: 10px; }
+/* Distinct week sections: all upcoming dishes visible at once, with clear visual week breaks. */
+.meal-weeks-stack, .meal-staff-weeks { display: flex; flex-direction: column; gap: 22px; }
+.meal-week-section, .meal-staff-week-group { display: flex; flex-direction: column; gap: 10px; }
+.meal-week-section.is-new-week { padding-top: 6px; }
+.meal-week-divider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 2px 8px;
+  border-bottom: 1.5px solid var(--hairline-strong);
+}
+.meal-week-section.is-new-week .meal-week-divider,
+.meal-staff-week-group.is-other-week .meal-week-divider {
+  border-bottom-color: color-mix(in oklab, var(--accent) 42%, var(--hairline));
+}
+.meal-week-divider-main { display: inline-flex; align-items: center; gap: 8px; }
+.meal-week-kw {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.meal-week-kw.is-new {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent);
+  color: var(--accent);
+}
+.meal-week-title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+.meal-week-span { font-size: 12.5px; font-weight: 550; color: var(--ink-3); }
+
+/* Staff week navigation bar (Wochenraster tab). */
 .meal-week-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
-.meal-schedule-heading { margin: 0; font-size: 16px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
 .meal-week-range { display: block; font-size: 13px; font-weight: 550; color: var(--ink-3); }
 .meal-week-nav { display: inline-flex; align-items: center; gap: 6px; }
-.meal-week-strip {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-}
-.meal-day-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 8px 2px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--panel);
-  color: var(--ink-2);
-  box-shadow: var(--shadow-lift);
-  transition: transform 0.25s var(--ease-spring), background-color 0.15s ease, color 0.15s ease;
-}
-.meal-day-pill:disabled { opacity: 0.4; box-shadow: none; background: transparent; }
-.meal-day-pill:not(:disabled):active { transform: scale(0.95); }
-.meal-day-pill-wd { font-size: 11px; font-weight: 600; color: var(--ink-3); }
-.meal-day-pill-num { font-size: 16px; font-weight: 700; line-height: 1.1; }
-.meal-day-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
-.meal-day-pill.has-meal .meal-day-pill-dot { background: var(--accent); }
-.meal-day-pill.has-meal { color: var(--ink); }
-.meal-day-pill.is-today { box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-lift); }
-.meal-day-pill.is-selected { background: var(--petrol); color: #ffffff; box-shadow: none; }
-.meal-day-pill.is-selected .meal-day-pill-wd { color: rgba(255, 255, 255, 0.85); }
-.meal-day-pill.is-selected .meal-day-pill-dot { background: var(--yellow); }
-.meal-week-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 18px;
-  border-radius: 16px;
-  background: var(--panel);
-  box-shadow: var(--shadow-lift);
-}
 
 .meal-recipe-modal { display: flex; flex-direction: column; gap: 14px; }
 .meal-recipe-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; font-weight: 600; color: var(--ink-2); }

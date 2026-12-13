@@ -175,6 +175,69 @@ export function formatWeekRange(mondayStr: string): string {
   return `${fromText} – ${toText}`;
 }
 
+/** ISO-8601 calendar week number (1–53) for a YYYY-MM-DD date string. */
+export function isoWeekNumber(dateStr: string): number {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  if (!Number.isFinite(d.getTime())) return 1;
+  const dayNum = (d.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
+  d.setUTCDate(d.getUTCDate() - dayNum + 3); // Thursday of the same ISO week
+  const firstThursday = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const firstDayNum = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstDayNum + 3);
+  return 1 + Math.round((d.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
+}
+
+export type MealWeekGroup<T extends { date: string }> = {
+  weekMonday: string;
+  heading: string;
+  range: string;
+  kw: string;
+  isCurrentWeek: boolean;
+  items: T[];
+};
+
+/** Groups already-ordered meals into calendar weeks (Mo–So) with clear German labels ("Diese Woche", "Nächste Woche", ...). */
+export function groupMealsByWeek<T extends { date: string }>(
+  meals: readonly T[],
+  todayStr: string
+): MealWeekGroup<T>[] {
+  const currentMonday = weekStart(todayStr);
+  const nextMonday = shiftIsoDate(currentMonday, 7);
+  const afterNextMonday = shiftIsoDate(currentMonday, 14);
+  const prevMonday = shiftIsoDate(currentMonday, -7);
+
+  const groups: MealWeekGroup<T>[] = [];
+  const byMonday = new Map<string, MealWeekGroup<T>>();
+
+  for (const meal of meals) {
+    const monday = weekStart(meal.date);
+    let group = byMonday.get(monday);
+    if (!group) {
+      let heading: string;
+      if (monday === currentMonday) heading = "Diese Woche";
+      else if (monday === nextMonday) heading = "Nächste Woche";
+      else if (monday === afterNextMonday) heading = "Übernächste Woche";
+      else if (monday === prevMonday) heading = "Letzte Woche";
+      else {
+        const d = new Date(`${monday}T12:00:00Z`);
+        heading = `Woche ab ${d.toLocaleDateString("de-DE", { timeZone: "UTC", day: "2-digit", month: "2-digit" })}`;
+      }
+      group = {
+        weekMonday: monday,
+        heading,
+        range: formatWeekRange(monday),
+        kw: `KW ${isoWeekNumber(monday)}`,
+        isCurrentWeek: monday === currentMonday,
+        items: [],
+      };
+      byMonday.set(monday, group);
+      groups.push(group);
+    }
+    group.items.push(meal);
+  }
+  return groups;
+}
+
 /** Builds a clear, friendly German notification message when the team confirms cooking a dish. */
 export function buildCookNotification(
   meal: Pick<PublicMeal, "date" | "time" | "price" | "title" | "description">,
