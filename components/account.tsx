@@ -167,6 +167,14 @@ export default function Account({ user }: { user: { username: string; role: stri
         </div>
       </section>
 
+      <Link href="/essen/verwalten" className="manage-events-link meal-shortcut-card">
+        <span>
+          <strong>Essensplanung &amp; QR-Code</strong>
+          <small>Gerichte eintragen, QR-Plakat herunterladen und Anmeldungen sehen</small>
+        </span>
+        <span aria-hidden="true">→</span>
+      </Link>
+
       <AccordionSection title="Gerätename ändern" description="Name dieses Browsers in der Statistik festlegen" meta="Gerät">
         {device && (
           <>
