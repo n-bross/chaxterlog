@@ -44,21 +44,25 @@ describe("Essensanmeldung: Zugriffsschutz", () => {
   test("Team-Funktionen verlangen Anmeldung und weisen gesperrte Benutzer ab", async () => {
     const t = setup();
     await expect(t.query(api.meals.listForStaff, {})).rejects.toThrow("Anmeldung erforderlich");
+    await expect(t.query(api.meals.notificationStatus, {})).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.query(api.meals.listSignups, { mealId: "x" })).rejects.toThrow("Anmeldung erforderlich");
+    await expect(t.mutation(api.meals.generateRecipeUploadUrl, {})).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.mutation(api.meals.save, { date: offsetDay(1), title: "Pasta" })).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.mutation(api.meals.setClosed, { id: "x", closed: true })).rejects.toThrow("Anmeldung erforderlich");
+    await expect(t.mutation(api.meals.setConfirmed, { id: "x", confirmed: true })).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.mutation(api.meals.addSignupForStaff, { mealId: "x", name: "Max" })).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.mutation(api.meals.removeSignup, { mealId: "x", signupId: "s" })).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.mutation(api.meals.clearSignups, { mealId: "x" })).rejects.toThrow("Anmeldung erforderlich");
     await expect(t.mutation(api.meals.remove, { id: "x" })).rejects.toThrow("Anmeldung erforderlich");
+    await expect(t.action(api.meals.sendCookNotifications, { mealId: "x" })).rejects.toThrow("Anmeldung erforderlich");
 
     const banned = await signIn(t, "gesperrt", "user", true);
     await expect(banned.as.query(api.meals.listForStaff, {})).rejects.toThrow("Anmeldung erforderlich");
   });
 });
 
-describe("Essensanmeldung: Öffentlicher Ablauf & Datenschutz", () => {
-  test("Kinder sehen nur kommende Gerichte und Gesamtzahlen, keine fremden Namen", async () => {
+describe("Essensanmeldung: Öffentlicher Ablauf, Preis, Uhrzeit & Datenschutz", () => {
+  test("Kinder sehen kommende Gerichte inkl. Uhrzeit, Preis und Allergenen, aber keine fremden Namen oder Kontakte", async () => {
     const t = setup();
     const staff = await signIn(t, "anna");
     const today = offsetDay(0);
@@ -68,27 +72,81 @@ describe("Essensanmeldung: Öffentlicher Ablauf & Datenschutz", () => {
     await staff.as.mutation(api.meals.save, { date: yesterday, title: "Alte Suppe" });
     const { id: mealToday } = await staff.as.mutation(api.meals.save, {
       date: today,
+      time: "15:00 Uhr",
+      price: "2,50 €",
       title: "Spaghetti Bolognese",
       description: "Auch vegetarisch",
+      allergens: "Weizen, Sellerie",
     });
     const { id: mealTomorrow } = await staff.as.mutation(api.meals.save, {
       date: tomorrow,
       title: "Pfannkuchen",
     });
 
-    // Public signup for two different kids on today's meal
-    const first = await t.mutation(api.meals.signup, { mealId: mealToday, name: "  Lukas  " });
+    // Public signup with optional email & phone
+    const first = await t.mutation(api.meals.signup, {
+      mealId: mealToday,
+      name: "  Lukas  ",
+      email: "Lukas@Example.DE",
+      phone: "+49 170 1234567",
+    });
     expect(first.name).toBe("Lukas");
-    const second = await t.mutation(api.meals.signup, { mealId: mealToday, name: "Mia" });
-    expect(second.name).toBe("Mia");
+    expect(first.hasContact).toBe(true);
 
-    // Public list hides past meals, staff usernames, and children's names
+    // Invalid email/phone rejected cleanly
+    await expect(t.mutation(api.meals.signup, { mealId: mealToday, name: "Mia", email: "falsch" })).rejects.toThrow("E-Mail");
+    await expect(t.mutation(api.meals.signup, { mealId: mealToday, name: "Mia", phone: "12" })).rejects.toThrow("Telefonnummer");
+
+    const second = await t.mutation(api.meals.signup, { mealId: mealToday, name: "Mia" });
+    expect(second.hasContact).toBe(false);
+
+    // Staff confirms cooking
+    await staff.as.mutation(api.meals.setConfirmed, { id: mealToday, confirmed: true });
+
+    // Public list hides past meals, staff usernames, children's names, and contacts
     const pub = await t.query(api.meals.publicList, { fromDate: today });
     expect(pub).toEqual([
-      { id: mealToday, date: today, title: "Spaghetti Bolognese", description: "Auch vegetarisch", closed: false, signupCount: 2 },
-      { id: mealTomorrow, date: tomorrow, title: "Pfannkuchen", description: "", closed: false, signupCount: 0 },
+      {
+        id: mealToday,
+        date: today,
+        time: "15:00 Uhr",
+        price: "2,50 €",
+        title: "Spaghetti Bolognese",
+        description: "Auch vegetarisch",
+        allergens: "Weizen, Sellerie",
+        recipeUrl: null,
+        recipeFileName: null,
+        recipeContentType: null,
+        seasonal: false,
+        confirmed: true,
+        closed: false,
+        signupCount: 2,
+      },
+      {
+        id: mealTomorrow,
+        date: tomorrow,
+        time: "",
+        price: "",
+        title: "Pfannkuchen",
+        description: "",
+        allergens: "",
+        recipeUrl: null,
+        recipeFileName: null,
+        recipeContentType: null,
+        seasonal: false,
+        confirmed: false,
+        closed: false,
+        signupCount: 0,
+      },
     ]);
     expect("createdBy" in pub[0]).toBe(false);
+
+    // Staff sees contacts in listSignups
+    const staffList = await staff.as.query(api.meals.listSignups, { mealId: mealToday });
+    expect(staffList).toMatchObject([
+      { name: "Lukas", email: "lukas@example.de", phone: "+49 170 1234567" },
+      { name: "Mia", email: null, phone: null },
+    ]);
 
     // Wrong cancel token cannot cancel someone else's signup
     expect(await t.mutation(api.meals.cancelSignup, { mealId: mealToday, cancelToken: "falscher-token" })).toEqual({ removed: false });
@@ -97,10 +155,6 @@ describe("Essensanmeldung: Öffentlicher Ablauf & Datenschutz", () => {
     expect(await t.mutation(api.meals.cancelSignup, { mealId: mealToday, cancelToken: first.cancelToken })).toEqual({ removed: true });
     const afterCancel = await t.query(api.meals.publicList, { fromDate: today });
     expect(afterCancel[0].signupCount).toBe(1);
-
-    // Staff sees the remaining name
-    const signups = await staff.as.query(api.meals.listSignups, { mealId: mealToday });
-    expect(signups.map((s) => s.name)).toEqual(["Mia"]);
   });
 
   test("geschlossene oder vergangene Gerichte nehmen keine öffentlichen Anmeldungen an", async () => {
@@ -120,20 +174,76 @@ describe("Essensanmeldung: Öffentlicher Ablauf & Datenschutz", () => {
   });
 });
 
-describe("Essensanmeldung: Team-Verwaltung", () => {
-  test("manuelles Eintragen, Bearbeiten, Namensliste leeren und Gericht löschen", async () => {
+describe("Essensanmeldung: Rezept-Upload & Team-Verwaltung", () => {
+  test("akzeptiert PDF-Rezept, lehnt unerlaubte Dateitypen ab und räumt beim Löschen auf", async () => {
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    const today = offsetDay(1);
+
+    const badStorageId = await t.run((ctx) => ctx.storage.store(new Blob(["<script>x</script>"], { type: "text/html" })));
+    await expect(
+      staff.as.mutation(api.meals.save, {
+        date: today,
+        title: "Test",
+        recipeStorageId: badStorageId,
+        recipeFileName: "bad.html",
+        recipeContentType: "text/html",
+      })
+    ).rejects.toThrow("PDF, JPG, PNG oder WebP");
+    expect(await staff.as.query(api.meals.listForStaff, {})).toEqual([]);
+
+    const pdfId = await t.run((ctx) => ctx.storage.store(new Blob(["%PDF-1.4"], { type: "application/pdf" })));
+    const { id: mealId } = await staff.as.mutation(api.meals.save, {
+      date: today,
+      title: "Pfannkuchen",
+      recipeStorageId: pdfId,
+      recipeFileName: "pfannkuchen.pdf",
+      recipeContentType: "application/pdf",
+    });
+
+    const pub = await t.query(api.meals.publicList, { fromDate: today });
+    expect(pub[0].recipeUrl).toBeTruthy();
+    expect(pub[0].recipeFileName).toBe("pfannkuchen.pdf");
+    expect(pub[0].recipeContentType).toBe("application/pdf");
+
+    // Removing the meal also deletes its recipe blob
+    await staff.as.mutation(api.meals.remove, { id: mealId });
+    expect(await t.run((ctx) => ctx.db.system.get("_storage", pdfId))).toBeNull();
+  });
+
+  test("manuelles Eintragen, Bearbeiten, Namensliste leeren, Benachrichtigungsstatus und Löschen", async () => {
     const t = setup();
     const staff = await signIn(t, "anna");
     const admin = await signIn(t, "chef", "admin");
     const { id: mealId } = await staff.as.mutation(api.meals.save, { date: offsetDay(3), title: "Chili" });
 
     // Edit meal as admin
-    await admin.as.mutation(api.meals.save, { id: mealId, date: offsetDay(3), title: "Chili sin Carne", description: "Vegan" });
+    await admin.as.mutation(api.meals.save, {
+      id: mealId,
+      date: offsetDay(3),
+      time: "16:00 Uhr",
+      price: "kostenlos",
+      title: "Chili sin Carne",
+      description: "Vegan",
+      allergens: "Mais, Bohnen",
+    });
     const [listed] = await staff.as.query(api.meals.listForStaff, {});
-    expect(listed).toMatchObject({ id: mealId, title: "Chili sin Carne", description: "Vegan", signupCount: 0 });
+    expect(listed).toMatchObject({
+      id: mealId,
+      title: "Chili sin Carne",
+      time: "16:00 Uhr",
+      price: "kostenlos",
+      description: "Vegan",
+      allergens: "Mais, Bohnen",
+      signupCount: 0,
+    });
+
+    // Without RESEND_API_KEY, status reports false and action throws clear ConvexError
+    expect(await staff.as.query(api.meals.notificationStatus, {})).toEqual({ autoEmailEnabled: false });
+    await expect(staff.as.action(api.meals.sendCookNotifications, { mealId })).rejects.toThrow("RESEND_API_KEY");
 
     // Manual add + single remove
-    const added1 = await staff.as.mutation(api.meals.addSignupForStaff, { mealId, name: "Jonas" });
+    const added1 = await staff.as.mutation(api.meals.addSignupForStaff, { mealId, name: "Jonas", email: "jonas@example.de" });
     await staff.as.mutation(api.meals.addSignupForStaff, { mealId, name: "Emma" });
     expect((await staff.as.query(api.meals.listSignups, { mealId })).map((s) => s.name)).toEqual(["Jonas", "Emma"]);
 
