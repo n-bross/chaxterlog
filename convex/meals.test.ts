@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { ConvexError } from "convex/values";
-import { api, components } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
 import schema from "./schema";
 import authSchema from "./betterAuth/schema";
 import { dayKey } from "../lib/tracking";
@@ -260,5 +260,97 @@ describe("Essensanmeldung: Rezept-Upload & Team-Verwaltung", () => {
     await staff.as.mutation(api.meals.remove, { id: mealId });
     expect(await staff.as.query(api.meals.listForStaff, {})).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("mealSignups").collect())).toEqual([]);
+  });
+});
+
+describe("Essensanmeldung: automatischer E-Mail-Versand", () => {
+  afterEach(() => {
+    delete process.env.RESEND_API_KEY;
+    delete process.env.MEAL_NOTIFY_FROM;
+    vi.restoreAllMocks();
+  });
+
+  function enableResend() {
+    process.env.RESEND_API_KEY = "re_test";
+    process.env.MEAL_NOTIFY_FROM = "Chaxter <essen@chaxter.invalid>";
+  }
+
+  function recipientsOf(fetchMock: { mock: { calls: unknown[][] } }): string[] {
+    return fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string).to[0]);
+  }
+
+  test("Geschwister mit gleicher Adresse bekommen nur eine E-Mail, alle werden als benachrichtigt markiert", async () => {
+    enableResend();
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    const { id: mealId } = await staff.as.mutation(api.meals.save, { date: offsetDay(2), title: "Pizza" });
+    for (const name of ["Mia", "Ben", "Lea"]) {
+      await t.mutation(api.meals.signup, { mealId, name, email: "Familie@Example.de" });
+    }
+    await t.mutation(api.meals.signup, { mealId, name: "Tom", email: "tom@example.de" });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200 }));
+
+    expect(await staff.as.action(api.meals.sendCookNotifications, { mealId })).toEqual({ sent: 2, failed: 0 });
+    expect(recipientsOf(fetchMock).sort()).toEqual(["familie@example.de", "tom@example.de"]);
+    const signups = await staff.as.query(api.meals.listSignups, { mealId });
+    expect(signups.every((s) => s.notifiedAt !== null)).toBe(true);
+
+    // Nothing pending anymore: a second click sends nothing.
+    await expect(staff.as.action(api.meals.sendCookNotifications, { mealId })).rejects.toThrow("Keine offenen");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("überlappende Läufe beanspruchen disjunkte Empfänger; Wiederholung nach Teilerfolg nutzt stabilen Idempotency-Key", async () => {
+    enableResend();
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    const { id: mealId } = await staff.as.mutation(api.meals.save, { date: offsetDay(2), title: "Suppe" });
+    await t.mutation(api.meals.signup, { mealId, name: "Ida", email: "ida@example.de" });
+    await t.mutation(api.meals.signup, { mealId, name: "Max", email: "max@example.de" });
+
+    // Another run has already claimed every pending recipient: this run must not touch them.
+    const claimArgs = { mealId, runStartedAt: Date.now(), includeAlreadyNotified: false, skipDocIds: [] };
+    const claimed = await t.mutation(internal.meals.claimNotificationBatch, claimArgs);
+    expect(claimed?.groups).toHaveLength(2);
+    expect((await t.mutation(internal.meals.claimNotificationBatch, claimArgs))?.groups).toEqual([]);
+
+    // First run crashed after delivering one: progress for it is recorded, the other one is released.
+    const [first, second] = claimed!.groups;
+    await t.mutation(internal.meals.finishNotificationBatch, {
+      mealDocId: claimed!.mealDocId,
+      sentDocIds: first.signupDocIds,
+      failedDocIds: second.signupDocIds,
+      sentAt: Date.now(),
+    });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 500 }));
+    await expect(staff.as.action(api.meals.sendCookNotifications, { mealId })).rejects.toThrow("Resend");
+    expect(recipientsOf(fetchMock)).toEqual([second.email]);
+    fetchMock.mockImplementation(async () => new Response("{}", { status: 200 }));
+    expect(await staff.as.action(api.meals.sendCookNotifications, { mealId })).toEqual({ sent: 1, failed: 0 });
+    expect(recipientsOf(fetchMock)).toEqual([second.email, second.email]);
+    const keys = fetchMock.mock.calls.map((call) => ((call[1] as RequestInit).headers as Record<string, string>)["Idempotency-Key"]);
+    expect(keys[0]).toMatch(/^chaxter-meal\/[0-9a-f]{64}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  test("bricht ab, wenn das Gericht während des Versands gelöscht wird, und schreibt keine Abgemeldeten an", async () => {
+    enableResend();
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    const { id: mealId } = await staff.as.mutation(api.meals.save, { date: offsetDay(2), title: "Curry" });
+    for (let i = 0; i < 12; i++) {
+      await t.mutation(api.meals.signup, { mealId, name: `Kind ${i}`, email: `kind${i}@example.de` });
+    }
+    let calls = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      calls++;
+      if (calls === 1) await staff.as.mutation(api.meals.remove, { id: mealId });
+      return new Response("{}", { status: 200 });
+    });
+    const result = await staff.as.action(api.meals.sendCookNotifications, { mealId });
+    // Only the already-claimed first batch (10 addresses) goes out; the remaining 2 are never contacted.
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(result.sent).toBe(10);
   });
 });

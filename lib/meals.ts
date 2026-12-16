@@ -67,11 +67,18 @@ export function normalizeMealText(raw: string): string {
   return raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
 }
 
+/**
+ * Conservative single-mailbox pattern: no URI delimiters (?, &, %, #), recipient separators (, ;),
+ * quotes, angle brackets, whitespace or control characters, so an address can never smuggle extra
+ * mailto parameters or recipients.
+ */
+const SINGLE_MAILBOX_RE = /^[a-z0-9._+-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
+
 /** Validates and normalizes an optional email address; returns null when empty or invalid. */
 export function normalizeOptionalEmail(raw: string | undefined): { value: string | undefined; invalid: boolean } {
   const cleaned = (raw ?? "").trim().toLowerCase();
   if (!cleaned) return { value: undefined, invalid: false };
-  if (cleaned.length > MEAL_EMAIL_MAX || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned)) {
+  if (cleaned.length > MEAL_EMAIL_MAX || !SINGLE_MAILBOX_RE.test(cleaned)) {
     return { value: undefined, invalid: true };
   }
   return { value: cleaned, invalid: false };

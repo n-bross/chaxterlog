@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import { action, internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireActor } from "./auth";
 import { sha256 } from "./apiTokens";
 import { validDay } from "../lib/export";
@@ -513,21 +513,55 @@ export const remove = mutation({
   },
 });
 
-export const getNotificationTargets = internalQuery({
-  args: { mealId: v.string(), includeAlreadyNotified: v.boolean() },
-  handler: async (ctx, { mealId, includeAlreadyNotified }) => {
+const NOTIFY_BATCH_SIZE = 10; // unique addresses per batch
+const NOTIFY_CLAIM_MS = 5 * 60_000; // longer than one batch can take (10 × 15 s fetch timeout)
+const NOTIFY_FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * Atomically claims the next batch of pending recipients, grouped by address so siblings sharing an
+ * email get one message. Re-reads live data each batch, so cancelled signups or a deleted meal stop the run.
+ */
+export const claimNotificationBatch = internalMutation({
+  args: {
+    mealId: v.string(),
+    runStartedAt: v.number(),
+    includeAlreadyNotified: v.boolean(),
+    skipDocIds: v.array(v.id("mealSignups")),
+  },
+  handler: async (ctx, { mealId, runStartedAt, includeAlreadyNotified, skipDocIds }) => {
     const meal = await ctx.db
       .query("meals")
       .withIndex("by_uuid", (q) => q.eq("id", mealId))
       .unique();
     if (!meal) return null;
+    const now = Date.now();
+    const skip = new Set<string>(skipDocIds);
     const signups = await ctx.db
       .query("mealSignups")
       .withIndex("by_mealId", (q) => q.eq("mealId", meal._id))
       .take(MAX_SIGNUPS_PER_MEAL);
-    const recipients = signups
-      .filter((s) => !!s.email && (includeAlreadyNotified || !s.notifiedAt))
-      .map((s) => ({ docId: s._id, name: s.name, email: s.email! }));
+
+    const byEmail = new Map<string, Doc<"mealSignups">[]>();
+    for (const s of signups) {
+      if (!s.email || skip.has(s._id)) continue;
+      const pending = includeAlreadyNotified ? !s.notifiedAt || s.notifiedAt < runStartedAt : !s.notifiedAt;
+      if (!pending || (s.notifyClaimUntil ?? 0) > now) continue;
+      const list = byEmail.get(s.email);
+      if (list) list.push(s);
+      else if (byEmail.size < NOTIFY_BATCH_SIZE) byEmail.set(s.email, [s]);
+    }
+
+    const groups: Array<{ email: string; notifyKey: string; signupDocIds: Array<Doc<"mealSignups">["_id"]> }> = [];
+    for (const [email, docs] of byEmail) {
+      const keys: string[] = [];
+      for (const doc of docs) {
+        const notifyKey = doc.notifyKey ?? crypto.randomUUID();
+        keys.push(notifyKey);
+        await ctx.db.patch(doc._id, { notifyClaimUntil: now + NOTIFY_CLAIM_MS, notifyKey });
+      }
+      groups.push({ email, notifyKey: keys.sort()[0], signupDocIds: docs.map((d) => d._id) });
+    }
+
     return {
       mealDocId: meal._id,
       meal: {
@@ -537,26 +571,40 @@ export const getNotificationTargets = internalQuery({
         title: meal.title,
         description: meal.description ?? "",
       },
-      recipients,
+      groups,
     };
   },
 });
 
-export const markNotified = internalMutation({
+/** Records the outcome of one batch: marks delivered signups, releases the claim on failed ones. */
+export const finishNotificationBatch = internalMutation({
   args: {
     mealDocId: v.id("meals"),
-    signupDocIds: v.array(v.id("mealSignups")),
+    sentDocIds: v.array(v.id("mealSignups")),
+    failedDocIds: v.array(v.id("mealSignups")),
     sentAt: v.number(),
   },
-  handler: async (ctx, { mealDocId, signupDocIds, sentAt }) => {
-    await ctx.db.patch(mealDocId, { confirmed: true, notifiedAt: sentAt });
-    for (const docId of signupDocIds) {
-      const existing = await ctx.db.get(docId);
-      if (existing) await ctx.db.patch(docId, { notifiedAt: sentAt });
+  handler: async (ctx, { mealDocId, sentDocIds, failedDocIds, sentAt }) => {
+    if (sentDocIds.length > 0 && (await ctx.db.get(mealDocId))) {
+      await ctx.db.patch(mealDocId, { confirmed: true, notifiedAt: sentAt });
+    }
+    for (const docId of sentDocIds) {
+      if (await ctx.db.get(docId)) {
+        await ctx.db.patch(docId, { notifiedAt: sentAt, notifyClaimUntil: undefined, notifyKey: undefined });
+      }
+    }
+    for (const docId of failedDocIds) {
+      if (await ctx.db.get(docId)) await ctx.db.patch(docId, { notifyClaimUntil: undefined });
     }
     return null;
   },
 });
+
+type ClaimedBatch = {
+  mealDocId: Id<"meals">;
+  meal: { date: string; time: string; price: string; title: string; description: string };
+  groups: Array<{ email: string; notifyKey: string; signupDocIds: Id<"mealSignups">[] }>;
+};
 
 /**
  * Staff action: sends cooking confirmation emails via Resend when RESEND_API_KEY and MEAL_NOTIFY_FROM are set.
@@ -580,53 +628,82 @@ export const sendCookNotifications = action({
       );
     }
 
-    const payload = await ctx.runQuery(internal.meals.getNotificationTargets, {
-      mealId,
-      includeAlreadyNotified: Boolean(includeAlreadyNotified),
-    });
-    if (!payload) throw new ConvexError("Dieses Gericht existiert nicht mehr.");
-    if (payload.recipients.length === 0) {
-      throw new ConvexError("Keine offenen E-Mail-Adressen zum Benachrichtigen vorhanden.");
-    }
-
-    const { subject, body } = buildCookNotification(payload.meal, extraNote);
-    const sentDocIds: Array<typeof payload.recipients[number]["docId"]> = [];
+    const runStartedAt = Date.now();
+    const skipDocIds: Id<"mealSignups">[] = [];
+    const sentEmails = new Set<string>();
+    let sent = 0;
     let failed = 0;
+    let firstBatch = true;
 
-    for (const recipient of payload.recipients) {
-      try {
-        const res = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from,
-            to: [recipient.email],
-            subject,
-            text: body,
-          }),
-        });
-        if (res.ok) sentDocIds.push(recipient.docId);
-        else failed++;
-      } catch {
-        failed++;
+    for (;;) {
+      const batch: ClaimedBatch | null = await ctx.runMutation(internal.meals.claimNotificationBatch, {
+        mealId,
+        runStartedAt,
+        includeAlreadyNotified: Boolean(includeAlreadyNotified),
+        skipDocIds,
+      });
+      if (!batch) {
+        if (firstBatch) throw new ConvexError("Dieses Gericht existiert nicht mehr.");
+        break; // meal was deleted mid-run: stop sending
       }
-    }
+      if (batch.groups.length === 0) {
+        if (firstBatch) throw new ConvexError("Keine offenen E-Mail-Adressen zum Benachrichtigen vorhanden.");
+        break;
+      }
+      firstBatch = false;
 
-    if (sentDocIds.length > 0) {
-      await ctx.runMutation(internal.meals.markNotified, {
-        mealDocId: payload.mealDocId,
-        signupDocIds: sentDocIds,
+      const { subject, body } = buildCookNotification(batch.meal, extraNote);
+      const sentDocIds: Id<"mealSignups">[] = [];
+      const failedDocIds: Id<"mealSignups">[] = [];
+
+      for (const group of batch.groups) {
+        // A sibling who signed up mid-run with an address we already mailed is marked without a second email.
+        let ok = sentEmails.has(group.email);
+        if (!ok) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), NOTIFY_FETCH_TIMEOUT_MS);
+          try {
+            const res = await fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+                // Stable per pending recipient and message content: a retry after a crash is deduplicated by Resend.
+                "Idempotency-Key": `chaxter-meal/${await sha256(`${group.notifyKey}\n${subject}\n${body}`)}`,
+              },
+              body: JSON.stringify({ from, to: [group.email], subject, text: body }),
+              signal: controller.signal,
+            });
+            ok = res.ok;
+          } catch {
+            ok = false;
+          } finally {
+            clearTimeout(timer);
+          }
+          if (ok) {
+            sentEmails.add(group.email);
+            sent++;
+          } else {
+            failed++;
+          }
+        }
+        (ok ? sentDocIds : failedDocIds).push(...group.signupDocIds);
+      }
+
+      // Persist progress per batch so an interruption never repeats already delivered messages.
+      await ctx.runMutation(internal.meals.finishNotificationBatch, {
+        mealDocId: batch.mealDocId,
+        sentDocIds,
+        failedDocIds,
         sentAt: Date.now(),
       });
+      skipDocIds.push(...failedDocIds);
     }
 
-    if (sentDocIds.length === 0 && failed > 0) {
+    if (sent === 0 && failed > 0) {
       throw new ConvexError("E-Mails konnten nicht versendet werden. Bitte Resend-Konfiguration prüfen.");
     }
 
-    return { sent: sentDocIds.length, failed };
+    return { sent, failed };
   },
 });

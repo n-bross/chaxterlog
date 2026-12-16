@@ -54,15 +54,26 @@ function formatEuroCents(cents: number): string {
   return `${(cents / 100).toFixed(2).replace(".", ",")} €`;
 }
 
+/** Only HTTPS endpoints may receive the X-API-Key header. */
+function isHttpsUrl(raw: string): boolean {
+  try {
+    return new URL(raw).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function getConfig() {
-  const baseUrl = process.env.PRICEWATCH_API_URL?.trim().replace(/\/+$/, "") || "";
+  const rawBaseUrl = process.env.PRICEWATCH_API_URL?.trim().replace(/\/+$/, "") || "";
+  const insecureUrl = Boolean(rawBaseUrl) && !isHttpsUrl(rawBaseUrl);
+  const baseUrl = insecureUrl ? "" : rawBaseUrl;
   const apiKey = process.env.PRICEWATCH_API_KEY?.trim() || "";
   const zipRaw = process.env.PRICEWATCH_ZIP?.trim() || DEFAULT_ZIP;
   const zip = /^\d{5}$/.test(zipRaw) ? zipRaw : DEFAULT_ZIP;
   const radiusParsed = Number(process.env.PRICEWATCH_RADIUS_KM ?? DEFAULT_RADIUS_KM);
   const radiusKm = Number.isFinite(radiusParsed) && radiusParsed > 0 && radiusParsed <= 100 ? radiusParsed : DEFAULT_RADIUS_KM;
   const webUrl = process.env.PRICEWATCH_WEB_URL?.trim().replace(/\/+$/, "") || (baseUrl ? `${baseUrl}/suche` : "");
-  return { baseUrl, apiKey, zip, radiusKm, webUrl, configured: Boolean(baseUrl && apiKey) };
+  return { baseUrl, apiKey, zip, radiusKm, webUrl, insecureUrl, configured: Boolean(baseUrl && apiKey) };
 }
 
 function mapOffer(raw: RawGsaOffer, month: number): PriceWatchOffer | null {
@@ -142,6 +153,9 @@ export const offers = action({
   }> => {
     await requireActor(ctx);
     const cfg = getConfig();
+    if (cfg.insecureUrl) {
+      throw new ConvexError("PRICEWATCH_API_URL muss mit https:// beginnen, damit der API-Key nicht unverschlüsselt übertragen wird.");
+    }
     if (!cfg.configured) {
       throw new ConvexError(
         "PriceWatch (GSA-API) ist noch nicht verbunden. Bitte PRICEWATCH_API_URL und PRICEWATCH_API_KEY in Convex hinterlegen."
@@ -182,6 +196,8 @@ export const offers = action({
           Accept: "application/json",
         },
         signal: controller.signal,
+        // Never let a redirect forward the X-API-Key header to another origin.
+        redirect: "error",
       });
     } catch {
       throw new ConvexError(

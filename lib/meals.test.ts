@@ -41,6 +41,20 @@ test("optionale E-Mail und Telefonnummer werden validiert und normalisiert", () 
   assert.deepEqual(normalizeOptionalEmail(""), { value: undefined, invalid: false });
   assert.deepEqual(normalizeOptionalEmail("  Max@Example.DE "), { value: "max@example.de", invalid: false });
   assert.deepEqual(normalizeOptionalEmail("kein-at"), { value: undefined, invalid: true });
+  assert.deepEqual(normalizeOptionalEmail("max.mustermann+essen@schule-grafing.de"), { value: "max.mustermann+essen@schule-grafing.de", invalid: false });
+  for (const bad of [
+    "a@b.de?cc=evil@x.de",
+    "a@b.de&bcc=evil@x.de",
+    "a@b.de,evil@x.de",
+    "a@b.de;evil@x.de",
+    "a%40b@x.de",
+    "a@b.de#x",
+    "<a@b.de>",
+    "a\u0000@b.de",
+    "\"a\"@b.de",
+  ]) {
+    assert.equal(normalizeOptionalEmail(bad).invalid, true, bad);
+  }
 
   assert.deepEqual(normalizeOptionalPhone(""), { value: undefined, invalid: false });
   assert.deepEqual(normalizeOptionalPhone(" +49 170 1234567 "), { value: "+49 170 1234567", invalid: false });
