@@ -124,4 +124,22 @@ describe("PriceWatch / GSA Integration", () => {
     expect(result.items[1].seasonMatch).toEqual({ itemName: "Kartoffeln", itemId: "kartoffeln", availability: "storage" });
     expect(result.items[1].unitPriceLabel).toBe("0,80 € / kg");
   });
+
+  test("akzeptiert nur HTTPS-Endpunkte und folgt keinen Weiterleitungen mit dem API-Key", async () => {
+    const t = setup();
+    const staff = await signIn(t, "anna");
+    process.env.PRICEWATCH_API_URL = "http://gsa.example.test";
+    process.env.PRICEWATCH_API_KEY = "gsa_test_secret";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ items: [], place: null }), { status: 200 })
+    );
+    expect((await staff.as.query(api.priceWatch.status, {})).configured).toBe(false);
+    await expect(staff.as.action(api.priceWatch.offers, {})).rejects.toThrow("https://");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    process.env.PRICEWATCH_API_URL = "https://gsa.example.test";
+    await staff.as.action(api.priceWatch.offers, {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
+  });
 });

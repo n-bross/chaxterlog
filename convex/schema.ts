@@ -64,6 +64,10 @@ export default defineSchema({
     email: v.optional(v.string()),
     phone: v.optional(v.string()),
     notifiedAt: v.optional(v.number()),
+    // Lease held by a running cook-notification action, so overlapping sends never mail the same signup twice.
+    notifyClaimUntil: v.optional(v.number()),
+    // Kept until delivery succeeds; feeds the provider idempotency key so a retry after a crash is deduplicated.
+    notifyKey: v.optional(v.string()),
     cancelTokenHash: v.string(),
     createdAt: v.number(),
   }).index("by_uuid", ["id"]).index("by_mealId", ["mealId"]).index("by_mealId_and_cancelTokenHash", ["mealId", "cancelTokenHash"]).index("by_mealId_and_createdAt", ["mealId", "createdAt"]),
