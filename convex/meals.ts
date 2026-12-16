@@ -5,7 +5,10 @@ import { sha256 } from "./apiTokens";
 import { validDay } from "../lib/export";
 import { dayKey } from "../lib/tracking";
 import {
+  MAX_RECEIPT_CHECKS,
   MAX_SIGNUPS_PER_MEAL,
+  PUBLIC_SIGNUP_BURST_MAX,
+  PUBLIC_SIGNUP_BURST_WINDOW_MS,
   MEAL_DESC_MAX,
   MEAL_NAME_MAX,
   MEAL_TITLE_MAX,
@@ -62,6 +65,18 @@ export const signup = mutation({
     if (meal.signupCount >= MAX_SIGNUPS_PER_MEAL) {
       throw new ConvexError("Die maximale Anzahl an Anmeldungen für dieses Gericht ist erreicht.");
     }
+    // Anonymous mutation without per-client identity: throttle bursts per meal so one visitor
+    // cannot fill every place in seconds. Staff signups (addSignupForStaff) are not throttled.
+    const now = Date.now();
+    const recent = await ctx.db
+      .query("mealSignups")
+      .withIndex("by_mealId_and_createdAt", (q) =>
+        q.eq("mealId", meal._id).gt("createdAt", now - PUBLIC_SIGNUP_BURST_WINDOW_MS)
+      )
+      .take(PUBLIC_SIGNUP_BURST_MAX);
+    if (recent.filter((item) => item.cancelTokenHash !== "").length >= PUBLIC_SIGNUP_BURST_MAX) {
+      throw new ConvexError("Gerade melden sich sehr viele an. Bitte versuch es in ein paar Minuten noch einmal.");
+    }
 
     const signupId = crypto.randomUUID();
     const cancelToken = randomHex(20);
@@ -72,11 +87,44 @@ export const signup = mutation({
       mealId: meal._id,
       name: cleanedName,
       cancelTokenHash,
-      createdAt: Date.now(),
+      createdAt: now,
     });
     await ctx.db.patch(meal._id, { signupCount: meal.signupCount + 1 });
 
     return { signupId, mealId: meal.id, name: cleanedName, cancelToken };
+  },
+});
+
+/**
+ * Public query: tells a device which of its locally saved receipts still belong to an active signup
+ * for an upcoming meal. Removed, cleared or past signups are omitted so the client can prune them.
+ * Only returns signup ids the caller already knows; no names or other people's data.
+ */
+export const activeReceipts = query({
+  args: {
+    fromDate: v.string(),
+    receipts: v.array(v.object({ mealId: v.string(), cancelToken: v.string() })),
+  },
+  handler: async (ctx, { fromDate, receipts }) => {
+    if (!validDay(fromDate)) return [];
+    const active: string[] = [];
+    for (const { mealId, cancelToken } of receipts.slice(0, MAX_RECEIPT_CHECKS)) {
+      if (!cancelToken || cancelToken.length > 128) continue;
+      const meal = await ctx.db
+        .query("meals")
+        .withIndex("by_uuid", (q) => q.eq("id", mealId))
+        .unique();
+      if (!meal || meal.date < fromDate) continue;
+      const hash = await sha256(cancelToken);
+      const signupDoc = await ctx.db
+        .query("mealSignups")
+        .withIndex("by_mealId_and_cancelTokenHash", (q) =>
+          q.eq("mealId", meal._id).eq("cancelTokenHash", hash)
+        )
+        .unique();
+      if (signupDoc) active.push(signupDoc.id);
+    }
+    return active;
   },
 });
 
