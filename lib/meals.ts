@@ -8,6 +8,11 @@ export const MEAL_EMAIL_MAX = 120;
 export const MEAL_PHONE_MAX = 30;
 export const MEAL_RECIPE_MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 export const MAX_SIGNUPS_PER_MEAL = 300;
+/** Server-side throttle for anonymous signups: at most this many entries per meal within the window. */
+export const PUBLIC_SIGNUP_BURST_MAX = 30;
+export const PUBLIC_SIGNUP_BURST_WINDOW_MS = 10 * 60_000;
+/** Upper bound for receipts one device may ask the server to verify at once. */
+export const MAX_RECEIPT_CHECKS = 100;
 
 export const ALLOWED_RECIPE_TYPES = [
   "application/pdf",
@@ -266,7 +271,31 @@ export function buildBccMailtoHref(emails: string[], subject: string, body: stri
   return `mailto:?${params.toString().replace(/\+/g, "%20")}`;
 }
 
-export function readLocalMealSignups(storage: Storage): Record<string, LocalMealSignup[]> {
+/**
+ * Returns window.localStorage, or null when storage is unavailable.
+ * The getter itself throws a SecurityError when storage is blocked (e.g. cookies disabled, sandboxed iframes).
+ */
+export function safeLocalStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Removes every meal detail this device remembers (receipts and name) without touching server-side signups. */
+export function forgetLocalMealData(storage: Storage | null): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(MEAL_SIGNUPS_STORAGE_KEY);
+    storage.removeItem(MEAL_NAME_STORAGE_KEY);
+  } catch {
+    // Ignore private-mode storage restrictions.
+  }
+}
+
+export function readLocalMealSignups(storage: Storage | null): Record<string, LocalMealSignup[]> {
+  if (!storage) return {};
   try {
     const raw = storage.getItem(MEAL_SIGNUPS_STORAGE_KEY);
     if (!raw) return {};
@@ -291,15 +320,18 @@ export function readLocalMealSignups(storage: Storage): Record<string, LocalMeal
   }
 }
 
-export function writeLocalMealSignups(storage: Storage, map: Record<string, LocalMealSignup[]>): void {
+export function writeLocalMealSignups(storage: Storage | null, map: Record<string, LocalMealSignup[]>): void {
+  if (!storage) return;
   try {
-    storage.setItem(MEAL_SIGNUPS_STORAGE_KEY, JSON.stringify(map));
+    if (Object.keys(map).length === 0) storage.removeItem(MEAL_SIGNUPS_STORAGE_KEY);
+    else storage.setItem(MEAL_SIGNUPS_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage quota or private-mode restrictions; signup already succeeded on server.
   }
 }
 
-export function readRememberedMealName(storage: Storage): string {
+export function readRememberedMealName(storage: Storage | null): string {
+  if (!storage) return "";
   try {
     const raw = storage.getItem(MEAL_NAME_STORAGE_KEY);
     return typeof raw === "string" ? normalizeMealName(raw).slice(0, MEAL_NAME_MAX) : "";
@@ -308,11 +340,29 @@ export function readRememberedMealName(storage: Storage): string {
   }
 }
 
-export function writeRememberedMealName(storage: Storage, name: string): void {
+export function writeRememberedMealName(storage: Storage | null, name: string): void {
+  if (!storage) return;
   try {
     const cleaned = normalizeMealName(name).slice(0, MEAL_NAME_MAX);
     if (cleaned) storage.setItem(MEAL_NAME_STORAGE_KEY, cleaned);
   } catch {
     // Ignore private-mode storage restrictions.
   }
+}
+
+/**
+ * Keeps only receipts the server confirmed as still active (staff removal, clearing, deleted or past meals prune them).
+ * Receipts that were not part of the check (e.g. created after it) are kept untouched.
+ */
+export function pruneLocalMealSignups(
+  map: Record<string, LocalMealSignup[]>,
+  checkedSignupIds: ReadonlySet<string>,
+  activeSignupIds: ReadonlySet<string>
+): Record<string, LocalMealSignup[]> {
+  const result: Record<string, LocalMealSignup[]> = {};
+  for (const [mealId, list] of Object.entries(map)) {
+    const kept = list.filter((item) => !checkedSignupIds.has(item.signupId) || activeSignupIds.has(item.signupId));
+    if (kept.length > 0) result[mealId] = kept;
+  }
+  return result;
 }

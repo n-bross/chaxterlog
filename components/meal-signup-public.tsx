@@ -6,17 +6,21 @@ import { api } from "@/convex/_generated/api";
 import { dayKey } from "@/lib/tracking";
 import { errorMessage } from "@/lib/errors";
 import {
+  forgetLocalMealData,
   formatMealDate,
   groupMealsByWeek,
+  MAX_RECEIPT_CHECKS,
   MEAL_EMAIL_MAX,
   MEAL_NAME_MAX,
   MEAL_PHONE_MAX,
   normalizeMealName,
   normalizeOptionalEmail,
   normalizeOptionalPhone,
+  pruneLocalMealSignups,
   readLocalMealSignups,
   readRememberedMealName,
   relativeDayBadge,
+  safeLocalStorage,
   weekStart,
   writeLocalMealSignups,
   writeRememberedMealName,
@@ -115,9 +119,38 @@ export default function MealSignupPublic() {
   const [noticeByMeal, setNoticeByMeal] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setSavedByMeal(readLocalMealSignups(window.localStorage));
-    setRememberedName(readRememberedMealName(window.localStorage));
+    const storage = safeLocalStorage();
+    setSavedByMeal(readLocalMealSignups(storage));
+    setRememberedName(readRememberedMealName(storage));
   }, []);
+
+  // A local receipt is not proof of a booking: staff may remove or clear signups, meals get deleted or pass.
+  // Ask the server (reactively) which receipts are still active and prune the rest.
+  const receiptChecks = useMemo(
+    () =>
+      Object.entries(savedByMeal)
+        .flatMap(([mealId, list]) => list.map((item) => ({ mealId, cancelToken: item.cancelToken, signupId: item.signupId })))
+        .slice(0, MAX_RECEIPT_CHECKS),
+    [savedByMeal]
+  );
+  const activeReceiptIds = useQuery(
+    api.meals.activeReceipts,
+    receiptChecks.length > 0
+      ? { fromDate: today, receipts: receiptChecks.map(({ mealId, cancelToken }) => ({ mealId, cancelToken })) }
+      : "skip"
+  );
+  const checkedIds = useMemo(() => new Set(receiptChecks.map((item) => item.signupId)), [receiptChecks]);
+  const activeIds = useMemo(() => (activeReceiptIds ? new Set(activeReceiptIds) : null), [activeReceiptIds]);
+  const visibleByMeal = useMemo(
+    () => (activeIds ? pruneLocalMealSignups(savedByMeal, checkedIds, activeIds) : savedByMeal),
+    [savedByMeal, checkedIds, activeIds]
+  );
+
+  useEffect(() => {
+    if (!activeIds) return;
+    const stale = receiptChecks.some((item) => !activeIds.has(item.signupId));
+    if (stale) updateSaved((prev) => pruneLocalMealSignups(prev, checkedIds, activeIds));
+  }, [activeIds]);
 
   useEffect(() => {
     const syncDay = () => {
@@ -135,7 +168,7 @@ export default function MealSignupPublic() {
   function updateSaved(updater: (prev: Record<string, LocalMealSignup[]>) => Record<string, LocalMealSignup[]>) {
     setSavedByMeal((prev) => {
       const next = updater(prev);
-      writeLocalMealSignups(window.localStorage, next);
+      writeLocalMealSignups(safeLocalStorage(), next);
       return next;
     });
   }
@@ -184,7 +217,7 @@ export default function MealSignupPublic() {
         ],
       }));
       if (!isExtra) {
-        writeRememberedMealName(window.localStorage, res.name);
+        writeRememberedMealName(safeLocalStorage(), res.name);
         setRememberedName(res.name);
       }
       setDraftNames((prev) => { const next = { ...prev }; delete next[meal.id]; return next; });
@@ -224,7 +257,7 @@ export default function MealSignupPublic() {
   }
 
   function renderSignupControls(meal: PublicMeal, featured: boolean) {
-    const mySignups = savedByMeal[meal.id] ?? [];
+    const mySignups = visibleByMeal[meal.id] ?? [];
     const hasSignedUp = mySignups.length > 0;
     const showExtraForm = !!addingExtraFor[meal.id];
     const showForm = !meal.closed && (!hasSignedUp || showExtraForm);
@@ -365,6 +398,20 @@ export default function MealSignupPublic() {
       </div>
     );
   }
+
+  function forgetDevice() {
+    forgetLocalMealData(safeLocalStorage());
+    setSavedByMeal({});
+    setRememberedName("");
+    setDraftNames({});
+    setDraftEmails({});
+    setDraftPhones({});
+    setContactOpenFor({});
+    setAddingExtraFor({});
+    setNoticeByMeal({});
+    setErrorByMeal({});
+  }
+  const hasLocalData = Object.keys(savedByMeal).length > 0 || rememberedName !== "";
 
   const featuredMeal = meals && meals.length > 0 ? meals[0] : null;
   const featuredWeekMonday = featuredMeal ? weekStart(featuredMeal.date) : null;
@@ -539,6 +586,15 @@ export default function MealSignupPublic() {
         <p className="meal-privacy-note">
           Dein Name und optionale Kontaktdaten sind nicht öffentlich sichtbar – nur das Chaxter-Team sieht sie für die Essensplanung.
         </p>
+        {hasLocalData && (
+          <p className="meal-privacy-note">
+            Dein Name und deine Eintragungen sind auf diesem Gerät gespeichert, damit du dich wieder abmelden kannst.{" "}
+            <button type="button" className="meal-add-another" disabled={busyKey !== null} onClick={forgetDevice}>
+              Auf diesem Gerät vergessen
+            </button>{" "}
+            (deine Anmeldung bleibt bestehen).
+          </p>
+        )}
         <LegalLinks />
       </footer>
     </main>

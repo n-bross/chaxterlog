@@ -42,5 +42,5 @@ export default defineSchema({
     notifiedAt: v.optional(v.number()),
     cancelTokenHash: v.string(),
     createdAt: v.number(),
-  }).index("by_uuid", ["id"]).index("by_mealId", ["mealId"]).index("by_mealId_and_cancelTokenHash", ["mealId", "cancelTokenHash"]),
+  }).index("by_uuid", ["id"]).index("by_mealId", ["mealId"]).index("by_mealId_and_cancelTokenHash", ["mealId", "cancelTokenHash"]).index("by_mealId_and_createdAt", ["mealId", "createdAt"]),
 });
