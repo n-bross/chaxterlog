@@ -2304,11 +2304,11 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 /* Landscape and wide: the till takes the larger share instead of the visit buttons. */
 @media (orientation: landscape) {
   .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: clamp(110px, 18dvh, 200px); max-height: 32dvh; }
-  .count-screen[data-kasse] .kasse { flex: 1 0 auto; }
+  .count-screen[data-kasse] .kasse { flex: 1 1 0; }
 }
 @media (orientation: portrait) {
   .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: 150px; max-height: 30dvh; }
-  .count-screen[data-kasse] .kasse { flex: 1 0 auto; max-height: 64dvh; }
+  .count-screen[data-kasse] .kasse { flex: 1 1 0; }
 }
 .count-screen[data-kasse] .count-actions { height: clamp(46px, 7dvh, 64px); }
 
@@ -2316,6 +2316,8 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   flex-shrink: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  /* Fixed to the space left on screen: a long receipt scrolls inside its list, the page stays put. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
   min-height: 300px;
   padding: 10px;
@@ -2348,15 +2350,15 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-drink-price { font-size: 13px; opacity: 0.85; line-height: 1.3; }
 
 /* Right: the receipt, the total and the confirm key. */
-.kasse-receipt { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border-radius: 14px; background: var(--well); box-shadow: var(--shadow-well); }
+.kasse-receipt { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 8px; border-radius: 14px; background: var(--well); box-shadow: var(--shadow-well); }
 .kasse-receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .kasse-log-button { min-height: 36px; min-width: 0; padding: 4px 10px; border: 0; border-radius: 10px; background: var(--cap); color: var(--ink-2); box-shadow: var(--shadow-cap); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kasse-clear { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); transition: background-color 0.15s ease, transform 0.3s var(--ease-spring), opacity 0.15s ease; }
 .kasse-clear svg { width: 18px; height: 18px; }
 .kasse-clear:disabled { opacity: 0.3; }
 
-.kasse-lines { flex: 1; min-height: 60px; list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
-.kasse-lines li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 30px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.kasse-lines { flex: 1 1 0; min-height: 60px; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.kasse-lines li { flex-shrink: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 30px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .kasse-lines .kasse-empty { display: block; padding: 6px 2px; color: var(--ink-3); font-size: 13px; }
 .kasse-line-name { grid-column: 2; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
 .kasse-line-sum { grid-column: 3; font-weight: 600; color: var(--ink); }
