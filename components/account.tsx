@@ -228,15 +228,13 @@ export default function Account({ user }: { user: { username: string; role: stri
         </section>
       )}
 
-      {kasseVisible && (
-        <Link href="/" className="manage-events-link" onClick={() => { try { sessionStorage.setItem(KASSE_ARRANGE_FLAG, "1"); } catch { /* ignore */ } }}>
-          <span>
-            <strong>Kasse anordnen</strong>
-            <small>Bereiche verschieben und in der Größe ändern, so wie es auf diesem Gerät passt</small>
-          </span>
-          <span aria-hidden="true">→</span>
-        </Link>
-      )}
+      <Link href="/" className="manage-events-link" onClick={() => { try { sessionStorage.setItem(KASSE_ARRANGE_FLAG, "1"); } catch { /* ignore */ } }}>
+        <span>
+          <strong>Zählseite anordnen</strong>
+          <small>Jeden Knopf verschieben und in der Größe ändern – gilt für dieses Gerät und diese Bildschirmgröße{kasseVisible ? ", mit Kasse" : ", ohne Kasse"}</small>
+        </span>
+        <span aria-hidden="true">→</span>
+      </Link>
 
       <AccordionSection title="Pfand & Wechselgeld" description="Pfand pro Getränk und Wechselgeld für den Kassenabschluss" meta="Kasse">
         <KasseSettingsCard admin={user.role === "admin"} />

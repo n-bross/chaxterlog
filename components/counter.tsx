@@ -70,16 +70,16 @@ export default function Counter({ user }: { user: { id: string; username: string
     return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_SETTING_EVENT, read); };
   }, []);
   // Per-device, per-screen-size arrangement of every key (Konto → Kasse anordnen).
-  const { key: layoutKey, layout: savedLayout } = useFreeLayout();
-  const arranging = useKasseArranging() && kasseVisible;
+  const { key: layoutKey, layout: savedLayout } = useFreeLayout(kasseVisible);
+  const arranging = useKasseArranging();
   const mainRef = useRef<HTMLElement>(null);
   const [draftLayout, setDraftLayout] = useState<FreeLayout | null>(null);
   const [snapshot, setSnapshot] = useState<{ key: string; layout: FreeLayout } | null>(null);
-  const freeLayout = kasseVisible ? (draftLayout ?? savedLayout ?? (arranging && snapshot?.key === layoutKey ? snapshot.layout : null)) : null;
+  const freeLayout = draftLayout ?? savedLayout ?? (arranging && snapshot?.key === layoutKey ? snapshot.layout : null);
   // Arranging a screen size for the first time starts from where everything sits right now.
   useEffect(() => {
     if (!arranging || freeLayout || !layoutKey) return;
-    const frame = requestAnimationFrame(() => { if (mainRef.current) setSnapshot({ key: layoutKey, layout: snapshotLayout(mainRef.current) }); });
+    const frame = requestAnimationFrame(() => { if (mainRef.current) setSnapshot({ key: layoutKey, layout: snapshotLayout(mainRef.current, layoutKey) }); });
     return () => cancelAnimationFrame(frame);
   }, [arranging, freeLayout, layoutKey]);
   const timers = useRef<Partial<Record<AgeGroup, ReturnType<typeof setTimeout>>>>({});
@@ -496,7 +496,7 @@ export default function Counter({ user }: { user: { id: string; username: string
       </div>
 
       {/* With the Kasse shown, a long press on a counting button is the correction; Undo/Redo give their room to the till. */}
-      {!kasseVisible && <div className="count-actions" aria-label="Korrekturen">
+      {!kasseVisible && <div className="count-actions" data-fl="actions" aria-label="Korrekturen">
         <button
           type="button"
           onClick={redo}

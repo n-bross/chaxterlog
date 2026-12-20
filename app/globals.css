@@ -2560,6 +2560,8 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .count-screen[data-free] > .error-message { grid-column: 1 / -1; grid-row: 2; z-index: 30; align-self: start; }
 .count-screen[data-free] :is(.count-grid, .kasse, .kasse-keys, .kasse-coins, .kasse-drinks) { display: contents; }
 .count-screen[data-free] [data-fl] { min-width: 0; min-height: 0; }
+.count-screen[data-free] .count-actions { height: auto; }
+.count-screen[data-free] [data-fl="actions"] { grid-column: var(--fl-actions-c); grid-row: var(--fl-actions-r); }
 .count-screen[data-free] [data-fl="u15"] { grid-column: var(--fl-u15-c); grid-row: var(--fl-u15-r); }
 .count-screen[data-free] [data-fl="o15"] { grid-column: var(--fl-o15-c); grid-row: var(--fl-o15-r); }
 .count-screen[data-free] [data-fl="coin-5"] { grid-column: var(--fl-coin-5-c); grid-row: var(--fl-coin-5-r); }

@@ -1,16 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
-  boxFromRect, ITEM_LABELS, ITEMS, KASSE_ARRANGE_EVENT, KASSE_ARRANGE_FLAG, KASSE_LAYOUT_EVENT, KASSE_LAYOUTS_KEY,
-  moveBox, overlapping, pitch, readLayouts, resizeBox, sizeKey, type Box, type Canvas, type FreeLayout, type ItemKey,
+  boxFromRect, ITEM_LABELS, itemsFor, KASSE_ARRANGE_EVENT, KASSE_ARRANGE_FLAG, KASSE_LAYOUT_EVENT, KASSE_LAYOUTS_KEY,
+  layoutKey, moveBox, overlapping, pitch, readLayouts, resizeBox, type Box, type Canvas, type FreeLayout, type ItemKey,
 } from "@/lib/kasse-layout";
 
-/** The saved layout for the current screen size, or null for the automatic layout. */
-export function useFreeLayout() {
+/** The saved layout for the current screen size (with or without the till), or null for the automatic layout. */
+export function useFreeLayout(kasse: boolean) {
   const [state, setState] = useState<{ key: string; layout: FreeLayout | null }>({ key: "", layout: null });
   useEffect(() => {
     const read = () => {
-      const key = sizeKey(window.innerWidth, window.innerHeight);
+      const key = layoutKey(kasse, window.innerWidth, window.innerHeight);
       setState({ key, layout: readLayouts(localStorage)[key] ?? null });
     };
     read();
@@ -19,7 +19,7 @@ export function useFreeLayout() {
     window.addEventListener("storage", onStorage);
     window.addEventListener(KASSE_LAYOUT_EVENT, read);
     return () => { window.removeEventListener("resize", read); window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_LAYOUT_EVENT, read); };
-  }, []);
+  }, [kasse]);
   return state;
 }
 
@@ -41,8 +41,7 @@ export function placeStyle(box: Box): React.CSSProperties {
 /** CSS variables on the count screen that place every item (read by the [data-fl] rules in globals.css). */
 export function layoutVars(layout: FreeLayout): React.CSSProperties {
   const vars: Record<string, string> = {};
-  for (const item of ITEMS) {
-    const box = layout[item];
+  for (const [item, box] of Object.entries(layout) as [ItemKey, Box][]) {
     vars[`--fl-${item}-c`] = `${box.x + 1} / span ${box.w}`;
     vars[`--fl-${item}-r`] = `${box.y + 2} / span ${box.h}`;
   }
@@ -86,10 +85,10 @@ function measureCanvas(main: HTMLElement): Canvas {
 }
 
 /** Snaps where everything sits right now (automatic layout) to the grid. */
-export function snapshotLayout(main: HTMLElement): FreeLayout {
+export function snapshotLayout(main: HTMLElement, key: string): FreeLayout {
   const canvas = measureCanvas(main);
-  const next = {} as FreeLayout;
-  for (const item of ITEMS) {
+  const next: FreeLayout = {};
+  for (const item of itemsFor(key)) {
     const element = main.querySelector<HTMLElement>(`[data-fl="${item}"]`);
     next[item] = element ? boxFromRect(element.getBoundingClientRect(), canvas) : { x: 0, y: 0, w: 4, h: 4 };
   }
@@ -116,7 +115,7 @@ export function FreeArranger({ mainRef, sizeKey: key, shown, onDraft, onReset }:
     event.preventDefault();
     event.stopPropagation();
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    drag.current = { item, mode, x: event.clientX, y: event.clientY, start: shown[item], step: pitch(measureCanvas(mainRef.current)) };
+    drag.current = { item, mode, x: event.clientX, y: event.clientY, start: shown[item]!, step: pitch(measureCanvas(mainRef.current)) };
     setActive(item);
   }
   function move(event: React.PointerEvent) {
@@ -125,7 +124,7 @@ export function FreeArranger({ mainRef, sizeKey: key, shown, onDraft, onReset }:
     const dx = Math.round((event.clientX - d.x) / d.step.x);
     const dy = Math.round((event.clientY - d.y) / d.step.y);
     const box = d.mode === "move" ? moveBox(d.start, dx, dy) : resizeBox(d.start, dx, dy);
-    const current = shown[d.item];
+    const current = shown[d.item]!;
     if (box.x !== current.x || box.y !== current.y || box.w !== current.w || box.h !== current.h) onDraft({ ...shown, [d.item]: box });
   }
   function end() {
@@ -139,18 +138,18 @@ export function FreeArranger({ mainRef, sizeKey: key, shown, onDraft, onReset }:
     const delta = arrows[event.key];
     if (!delta) return;
     event.preventDefault();
-    const box = event.shiftKey ? resizeBox(shown[item], delta[0], delta[1]) : moveBox(shown[item], delta[0], delta[1]);
+    const box = event.shiftKey ? resizeBox(shown[item]!, delta[0], delta[1]) : moveBox(shown[item]!, delta[0], delta[1]);
     saveFreeLayout(key, { ...shown, [item]: box });
   }
 
   const overlaps = overlapping(shown);
   return (
     <>
-      {ITEMS.map((item) => (
+      {itemsFor(key).filter((item) => shown[item]).map((item) => (
         <div
           key={item}
           className="fl-box"
-          style={placeStyle(shown[item])}
+          style={placeStyle(shown[item]!)}
           data-active={active === item || undefined}
           data-overlap={overlaps.has(item) || undefined}
           role="group"
@@ -166,7 +165,7 @@ export function FreeArranger({ mainRef, sizeKey: key, shown, onDraft, onReset }:
           <span className="fl-resize" aria-hidden="true" onPointerDown={(event) => start(event, item, "resize")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
         </div>
       ))}
-      <div className="layout-toolbar" role="toolbar" aria-label="Kasse anordnen">
+      <div className="layout-toolbar" role="toolbar" aria-label="Zählseite anordnen">
         <span className="layout-toolbar-hint">
           {overlaps.size > 0 ? "Rot markierte Kästen liegen übereinander – einen davon verschieben oder kleiner ziehen." : <>Kästen ziehen zum Verschieben, Ecke unten rechts für die Größe · gilt für {key.replace("x", " × ")}</>}
         </span>

@@ -90,3 +90,14 @@ test("kasse layout: overlapping boxes are found", async () => {
   const moved = { ...(layout as Record<string, unknown>), water: { x: 1, y: 1, w: 2, h: 2 } } as never;
   assert.deepEqual([...overlapping(moved)].sort(), ["u15", "water"]);
 });
+
+test("kasse layout: with and without the till are separate layouts", async () => {
+  const { itemsFor, layoutKey, readLayouts, KASSE_LAYOUTS_KEY } = await import("./kasse-layout.ts");
+  assert.equal(layoutKey(true, 1280, 800), "1300x800");
+  assert.equal(layoutKey(false, 1280, 800), "plain:1300x800");
+  assert.deepEqual(itemsFor("plain:1300x800"), ["u15", "o15", "actions"]);
+  const plain = { u15: { x: 0, y: 0, w: 12, h: 20 }, o15: { x: 12, y: 0, w: 12, h: 20 }, actions: { x: 0, y: 20, w: 24, h: 4 } };
+  const stored = JSON.stringify({ "plain:1300x800": plain, "1300x800": plain });
+  // The plain layout is complete; the same three boxes are not enough for the till layout.
+  assert.deepEqual(Object.keys(readLayouts({ getItem: (key: string) => (key === KASSE_LAYOUTS_KEY ? stored : null) })), ["plain:1300x800"]);
+});

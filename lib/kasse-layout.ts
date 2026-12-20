@@ -5,14 +5,25 @@
  */
 export const COLS = 24;
 export const ROWS = 24;
+/** With the Getränkekasse shown: every key and the receipt. */
 export const ITEMS = ["u15", "o15", "coin-5", "coin-10", "coin-20", "coin-50", "coin-100", "coin-200", "all", "water", "receipt"] as const;
-export type ItemKey = (typeof ITEMS)[number];
+/** Without it: the two counting buttons and the Undo/Redo bar. */
+export const PLAIN_ITEMS = ["u15", "o15", "actions"] as const;
+export type ItemKey = (typeof ITEMS)[number] | (typeof PLAIN_ITEMS)[number];
 export type Box = { x: number; y: number; w: number; h: number };
-export type FreeLayout = Record<ItemKey, Box>;
+export type FreeLayout = Partial<Record<ItemKey, Box>>;
+
+/** Layouts with and without the till are kept apart: "1300x800" and "plain:1300x800". */
+export function layoutKey(kasse: boolean, width: number, height: number) {
+  return `${kasse ? "" : "plain:"}${sizeKey(width, height)}`;
+}
+export function itemsFor(key: string): readonly ItemKey[] {
+  return key.startsWith("plain:") ? PLAIN_ITEMS : ITEMS;
+}
 
 export const ITEM_LABELS: Record<ItemKey, string> = {
   u15: "U15", o15: "Ü15", "coin-5": "5 ct", "coin-10": "10 ct", "coin-20": "20 ct", "coin-50": "50 ct", "coin-100": "1 €", "coin-200": "2 €",
-  all: "Getränk", water: "Wasser", receipt: "Bon",
+  all: "Getränk", water: "Wasser", receipt: "Bon", actions: "Undo/Redo",
 };
 
 export const KASSE_LAYOUTS_KEY = "chaxterlog-setting:kasse-layouts";
@@ -51,10 +62,10 @@ function cleanBox(raw: unknown): Box | null {
 }
 
 /** A stored layout is used only if every item has a valid box. */
-export function cleanLayout(raw: unknown): FreeLayout | null {
+export function cleanLayout(raw: unknown, items: readonly ItemKey[] = ITEMS): FreeLayout | null {
   if (!raw || typeof raw !== "object") return null;
-  const out = {} as FreeLayout;
-  for (const item of ITEMS) {
+  const out: FreeLayout = {};
+  for (const item of items) {
     const box = cleanBox((raw as Record<string, unknown>)[item]);
     if (!box) return null;
     out[item] = box;
@@ -68,8 +79,8 @@ export function readLayouts(storage: Pick<Storage, "getItem">): Record<string, F
     if (!parsed || typeof parsed !== "object") return {};
     const out: Record<string, FreeLayout> = {};
     for (const [key, value] of Object.entries(parsed)) {
-      const layout = cleanLayout(value);
-      if (/^\d+x\d+$/.test(key) && layout) out[key] = layout;
+      const layout = cleanLayout(value, itemsFor(key));
+      if (/^(plain:)?\d+x\d+$/.test(key) && layout) out[key] = layout;
     }
     return out;
   } catch {
@@ -80,9 +91,10 @@ export function readLayouts(storage: Pick<Storage, "getItem">): Record<string, F
 /** Items whose boxes cover a shared cell (one would hide the other). */
 export function overlapping(layout: FreeLayout): Set<ItemKey> {
   const out = new Set<ItemKey>();
-  ITEMS.forEach((a, i) => ITEMS.slice(i + 1).forEach((b) => {
-    const p = layout[a];
-    const q = layout[b];
+  const items = Object.keys(layout) as ItemKey[];
+  items.forEach((a, i) => items.slice(i + 1).forEach((b) => {
+    const p = layout[a]!;
+    const q = layout[b]!;
     if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) { out.add(a); out.add(b); }
   }));
   return out;
