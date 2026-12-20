@@ -6,13 +6,13 @@ import { convex } from "@/lib/convex-client";
 import { createId } from "@/lib/device";
 import { errorMessage } from "@/lib/errors";
 import { dayKey } from "@/lib/tracking";
-import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, MAX_DRINKS, MAX_GIVEN, parseEuro, PFAND, readGivenEnabled, split, type Cart, type Drink } from "@/lib/kasse";
+import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, MAX_DRINKS, MAX_EXTRA, MAX_GIVEN, extraTotal, parseEuro, PFAND, readGivenEnabled, split, type Cart, type Drink } from "@/lib/kasse";
 import type { FunctionReturnType } from "convex/server";
 import { Modal } from "./interior/modal";
 
 /** How long the Buchen key offers to take the last booking back. Any new tap ends it sooner. */
 const UNDO_MS = 2 * 60_000;
-const EMPTY: Cart = { all: 0, water: 0, given: 0 };
+const EMPTY: Cart = { all: 0, water: 0, extras: [], given: 0 };
 
 type Booked = { id: string; total: number; at: number };
 
@@ -50,9 +50,12 @@ export default function KassePanel() {
   const today = useQuery(api.kasse.day, isAuthenticated ? { day } : "skip");
   // Pfand per drink comes from the shared settings (Konto); the server books with the same value.
   const pfandEach = today?.settings.pfand ?? PFAND;
-  const { total, kasse, pfand } = split(cart, pfandEach);
+  const extra = extraTotal(cart);
+  const { total, kasse, pfand } = split({ ...cart, extra }, pfandEach);
   const change = changeFor(total, cart.given);
   const hasDrinks = cart.all + cart.water > 0;
+  // Anything to book: drinks or loose coin amounts.
+  const hasItems = hasDrinks || extra > 0;
 
   function endUndo() {
     if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -67,13 +70,15 @@ export default function KassePanel() {
   }
 
   const addDrink = (drink: Drink, step: 1 | -1) => edit((c) => ({ ...c, [drink]: Math.min(MAX_DRINKS, Math.max(0, c[drink] + step)) }));
-  const addCoin = (cents: number) => edit((c) => ({ ...c, given: Math.min(MAX_GIVEN, c.given + cents) }));
+  const addGiven = (cents: number) => edit((c) => ({ ...c, given: Math.min(MAX_GIVEN, c.given + cents) }));
+  const addExtra = (cents: number) => edit((c) => (extraTotal(c) + cents > MAX_EXTRA ? c : { ...c, extras: [...c.extras, cents] }));
 
   async function book() {
-    if (!hasDrinks) return;
+    if (!hasItems) return;
     const sale = cart;
+    const saleExtra = extraTotal(sale);
     const id = createId();
-    const amount = split(sale, pfandEach).total;
+    const amount = split({ ...sale, extra: saleExtra }, pfandEach).total;
     // The till clears at once so the next customer can start; a failed send brings the receipt back.
     setCart(EMPTY);
     setGivenOpen(false);
@@ -83,10 +88,10 @@ export default function KassePanel() {
     undoTimer.current = setTimeout(() => setBooked(null), UNDO_MS);
     setStatus(`Gebucht: ${euro(amount)}.`);
     try {
-      await convex.mutation(api.kasse.book, { id, all: sale.all, water: sale.water, ...(sale.given ? { given: sale.given } : {}) });
+      await convex.mutation(api.kasse.book, { id, all: sale.all, water: sale.water, ...(saleExtra ? { extra: saleExtra } : {}), ...(sale.given ? { given: sale.given } : {}) });
     } catch (err) {
       setBooked((current) => (current?.id === id ? null : current));
-      setCart((current) => (current.all + current.water + current.given ? current : sale));
+      setCart((current) => (current.all + current.water + current.extras.length + current.given ? current : sale));
       setError(errorMessage(err, "Buchung nicht gespeichert. Bitte erneut buchen."));
     }
   }
@@ -120,7 +125,15 @@ export default function KassePanel() {
 
   return (
     <section className="kasse" aria-label="Getränkekasse">
-      {/* Left: the two big drink keys. */}
+      {/* Left: coin amounts for the till on top, the two drink keys below. */}
+      <div className="kasse-keys">
+      <div className="kasse-coins" role="group" aria-label="Betrag in die Kasse">
+        {COINS.map((coin) => (
+          <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addExtra(coin)} aria-label={`${coinLabel(coin)} in den Bon`}>
+            {coinLabel(coin)}
+          </button>
+        ))}
+      </div>
       <div className="kasse-drinks">
         {drinkKeys.map((drink) => (
           <button key={drink} type="button" className="kasse-drink" data-drink={drink} onClick={() => addDrink(drink, 1)}
@@ -130,6 +143,7 @@ export default function KassePanel() {
           </button>
         ))}
       </div>
+      </div>
 
       {/* Right: the receipt, the total, and the key that books it. */}
       <div className="kasse-receipt">
@@ -137,11 +151,11 @@ export default function KassePanel() {
           <button type="button" className="kasse-log-button" onClick={() => { setConfirmDelete(null); setShowLog(true); }}>
             Buchungen{today ? ` · ${today.bookings.length}` : ""}
           </button>
-          <button type="button" className="kasse-clear" onClick={() => { setGivenOpen(false); edit(() => EMPTY); }} disabled={!hasDrinks && !cart.given} aria-label="Bon leeren" title="Bon leeren">{x}</button>
+          <button type="button" className="kasse-clear" onClick={() => { setGivenOpen(false); edit(() => EMPTY); }} disabled={!hasItems && !cart.given} aria-label="Bon leeren" title="Bon leeren">{x}</button>
         </div>
 
         <ul className="kasse-lines" aria-label="Bon">
-          {!hasDrinks && !cart.given && <li className="kasse-empty">Noch nichts eingetragen</li>}
+          {!hasItems && !cart.given && <li className="kasse-empty">Noch nichts eingetragen</li>}
           {drinkKeys.filter((drink) => cart[drink] > 0).map((drink) => (
             <li key={drink} className="kasse-line-drink" data-drink={drink}>
               <span className="kasse-stepper" role="group" aria-label={`${DRINKS[drink].label}: Anzahl ${cart[drink]}`}>
@@ -153,6 +167,13 @@ export default function KassePanel() {
               <span className="kasse-line-sum">{euro(cart[drink] * DRINKS[drink].price)}</span>
             </li>
           ))}
+          {extra > 0 && (
+            <li className="kasse-line-extra">
+              <button type="button" className="kasse-line-minus" onClick={() => edit((c) => ({ ...c, extras: c.extras.slice(0, -1) }))} aria-label={`Letzten Betrag (${coinLabel(cart.extras[cart.extras.length - 1])}) entfernen`}>−</button>
+              <span className="kasse-line-name">Beträge ({cart.extras.map(coinLabel).join(" + ")})</span>
+              <span className="kasse-line-sum">{euro(extra)}</span>
+            </li>
+          )}
           {hasDrinks && pfand > 0 && (
             <li className="kasse-line-pfand">
               <span className="kasse-line-name">Pfand ({cart.all + cart.water}×)</span>
@@ -177,7 +198,7 @@ export default function KassePanel() {
         {givenEnabled && givenOpen && (
           <div className="kasse-given-pad" role="group" aria-label="Gegebenes Geld eintippen">
             {COINS.map((coin) => (
-              <button key={coin} type="button" onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>{coinLabel(coin)}</button>
+              <button key={coin} type="button" onClick={() => addGiven(coin)} aria-label={`${coinLabel(coin)} gegeben`}>{coinLabel(coin)}</button>
             ))}
           </div>
         )}
@@ -194,14 +215,14 @@ export default function KassePanel() {
               Gegeben
             </button>
           )}
-          {booked && !hasDrinks ? (
+          {booked && !hasItems ? (
             <button type="button" className="kasse-book" data-undo="true" onClick={undo} aria-label={`Buchung über ${euro(booked.total)} rückgängig machen`}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" /></svg>
               Rückgängig
             </button>
           ) : (
-            <button type="button" className="kasse-book" onClick={book} disabled={!hasDrinks}>
-              {hasDrinks ? "Bestätigen" : "Getränk wählen"}
+            <button type="button" className="kasse-book" onClick={book} disabled={!hasItems}>
+              {hasItems ? "Bestätigen" : "Auswählen"}
             </button>
           )}
         </div>
@@ -219,7 +240,7 @@ export default function KassePanel() {
           {today === undefined ? <p className="muted">Lädt …</p> : today.bookings.length === 0 ? <p className="muted">Heute noch keine Buchungen.</p> : (
             <ul className="kasse-log-list">
               {today.bookings.map((row) => {
-                const items = [row.all ? `${row.all}× ${DRINKS.all.label}` : "", row.water ? `${row.water}× ${DRINKS.water.label}` : ""].filter(Boolean).join(", ");
+                const items = [row.all ? `${row.all}× ${DRINKS.all.label}` : "", row.water ? `${row.water}× ${DRINKS.water.label}` : "", row.extra ? `Beträge ${euro(row.extra)}` : ""].filter(Boolean).join(", ");
                 const time = new Date(row.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
                 const confirming = confirmDelete === row.id;
                 return (

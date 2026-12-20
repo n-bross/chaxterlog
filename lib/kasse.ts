@@ -17,7 +17,7 @@ export const MAX_COUNTED = 10_000_00;
 export const DEFAULT_SETTINGS = { pfand: PFAND, float: FLOAT };
 export type KasseSettings = typeof DEFAULT_SETTINGS;
 
-/** Coin keys for the amount the customer handed over. */
+/** Coin keys: loose amounts for the till (snacks and the like), and the pad for the customer's money. */
 export const COINS = [5, 10, 20, 50, 100, 200] as const;
 /** Coins used to give change, largest first. */
 const CHANGE_COINS = [200, 100, 50, 20, 10, 5, 2, 1] as const;
@@ -26,23 +26,28 @@ const CHANGE_COINS = [200, 100, 50, 20, 10, 5, 2, 1] as const;
 export const MAX_DRINKS = 50;
 /** Most money a customer can hand over in one booking. */
 export const MAX_GIVEN = 100_00;
+/** Most loose coin amounts (no Pfand) in one booking. */
+export const MAX_EXTRA = 100_00;
 
 /** Device setting: show the Kasse below the counting buttons. Kept apart from the visit storage prefix. */
 export const KASSE_VISIBLE_KEY = "chaxterlog-setting:kasse-visible";
 export const KASSE_SETTING_EVENT = "chaxterlog:kasse-setting";
 
-export type Cart = { all: number; water: number; given: number };
+/** extras: each tapped coin amount, so the last one can be taken back. */
+export type Cart = { all: number; water: number; extras: number[]; given: number };
+export const extraTotal = (cart: Pick<Cart, "extras">) => cart.extras.reduce((sum, cents) => sum + cents, 0);
 export type Split = { total: number; kasse: number; pfand: number };
 
-export function split({ all, water }: { all: number; water: number }, pfandEach: number = PFAND): Split {
-  const kasse = all * DRINKS.all.price + water * DRINKS.water.price;
+export function split({ all, water, extra = 0 }: { all: number; water: number; extra?: number }, pfandEach: number = PFAND): Split {
+  const kasse = all * DRINKS.all.price + water * DRINKS.water.price + extra;
   const pfand = (all + water) * pfandEach;
   return { total: kasse + pfand, kasse, pfand };
 }
 
-export function validCounts(all: number, water: number, given?: number) {
+export function validCounts(all: number, water: number, given?: number, extra = 0) {
   const count = (n: number) => Number.isInteger(n) && n >= 0 && n <= MAX_DRINKS;
-  return count(all) && count(water) && all + water > 0 && (given === undefined || (Number.isInteger(given) && given >= 0 && given <= MAX_GIVEN));
+  const cents = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= max;
+  return count(all) && count(water) && cents(extra, MAX_EXTRA) && all + water + extra > 0 && (given === undefined || cents(given, MAX_GIVEN));
 }
 
 /** Coins to hand back, largest first, e.g. [200, 50, 20] for 2,70 €. */

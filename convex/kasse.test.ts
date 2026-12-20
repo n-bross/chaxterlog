@@ -55,6 +55,11 @@ describe("Getränkekasse", () => {
     const t = setup();
     const staff = await signIn(t, "kasse-test-2");
     await expect(staff.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 0, water: 0 })).rejects.toThrow("Ungültige Buchung.");
+    // Loose coin amounts alone are a valid sale, without Pfand.
+    await staff.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 0, water: 0, extra: 70 });
+    const day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day).toMatchObject({ kasse: 70, pfand: 0, drinks: 0 });
+    expect(day.bookings[0].extra).toBe(70);
     await expect(t.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 1, water: 0 })).rejects.toThrow("Anmeldung erforderlich.");
     await expect(t.query(api.kasse.day, { day: dayKey() })).rejects.toThrow("Anmeldung erforderlich.");
   });

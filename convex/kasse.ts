@@ -46,17 +46,17 @@ export const saveSettings = mutation({
 
 /** Books one sale. The client picks the id, so a retried request never books twice. */
 export const book = mutation({
-  args: { id: v.string(), all: v.number(), water: v.number(), given: v.optional(v.number()) },
-  handler: async (ctx, { id, all, water, given }) => {
+  args: { id: v.string(), all: v.number(), water: v.number(), extra: v.optional(v.number()), given: v.optional(v.number()) },
+  handler: async (ctx, { id, all, water, extra = 0, given }) => {
     const actor = await requireActor(ctx);
-    if (!id || id.length > 64 || !validCounts(all, water, given)) throw new ConvexError("Ungültige Buchung.");
+    if (!id || id.length > 64 || !validCounts(all, water, given, extra)) throw new ConvexError("Ungültige Buchung.");
     const old = await ctx.db.query("kasseBookings").withIndex("by_uuid", (q) => q.eq("id", id)).unique();
     if (old) return null;
     const now = Date.now();
     const day = dayKey(new Date(now));
     // Totals come from the counts and the current Pfand on the server, never from the client.
-    const { kasse, pfand } = split({ all, water }, (await readSettings(ctx)).pfand);
-    await ctx.db.insert("kasseBookings", { id, day, createdAt: now, all, water, ...(given ? { given } : {}), kasse, pfand, userId: actor.id, username: actor.username });
+    const { kasse, pfand } = split({ all, water, extra }, (await readSettings(ctx)).pfand);
+    await ctx.db.insert("kasseBookings", { id, day, createdAt: now, all, water, ...(extra ? { extra } : {}), ...(given ? { given } : {}), kasse, pfand, userId: actor.id, username: actor.username });
     await addToDay(ctx, day, { kasse, pfand, all, water }, 1);
     return null;
   },
@@ -103,7 +103,7 @@ export const day = query({
     const totals = await ctx.db.query("kasseDays").withIndex("by_day", (q) => q.eq("day", args.day)).unique();
     const closing = await ctx.db.query("kasseClosings").withIndex("by_day", (q) => q.eq("day", args.day)).unique();
     return {
-      bookings: active.map(({ id, createdAt, all, water, given, kasse, pfand, username }) => ({ id, createdAt, all, water, given: given ?? null, kasse, pfand, username })),
+      bookings: active.map(({ id, createdAt, all, water, extra, given, kasse, pfand, username }) => ({ id, createdAt, all, water, extra: extra ?? 0, given: given ?? null, kasse, pfand, username })),
       kasse: totals?.kasse ?? 0,
       pfand: totals?.pfand ?? 0,
       drinks: totals?.drinks ?? 0,

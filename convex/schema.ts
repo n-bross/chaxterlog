@@ -20,6 +20,7 @@ export default defineSchema({
     createdAt: v.number(),
     all: v.number(),
     water: v.number(),
+    extra: v.optional(v.number()),
     given: v.optional(v.number()),
     kasse: v.number(),
     pfand: v.number(),

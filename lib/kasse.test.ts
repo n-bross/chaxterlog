@@ -55,3 +55,10 @@ test("custom Pfand, euro input and the evening count", async () => {
   assert.equal(validSettings({ pfand: 501, float: 5000 }), false);
   assert.equal(validSettings({ pfand: 50, float: -1 }), false);
 });
+
+test("loose coin amounts go into the till without Pfand", () => {
+  assert.deepEqual(split({ all: 1, water: 0, extra: 70 }), { total: 220, kasse: 170, pfand: 50 });
+  assert.equal(validCounts(0, 0, undefined, 70), true);
+  assert.equal(validCounts(0, 0, undefined, 0), false);
+  assert.equal(validCounts(0, 0, undefined, 10_001), false);
+});
