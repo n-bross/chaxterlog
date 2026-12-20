@@ -92,70 +92,94 @@ export default function KassePanel() {
   }
 
   const changeText =
-    change.kind === "none" ? "Gegeben: –" :
+    change.kind === "none" ? "" :
     change.kind === "missing" ? `Fehlt ${euro(change.cents)}` :
     change.kind === "exact" ? "Passend" :
     `Zurück ${euro(change.cents)}`;
 
+  const x = <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>;
+
   return (
     <section className="kasse" aria-label="Getränkekasse">
-      <div className="kasse-summary">
+      {/* Left: big keys. */}
+      <div className="kasse-keys">
+        <div className="kasse-drinks">
+          {(Object.keys(DRINKS) as Drink[]).map((drink) => (
+            <button key={drink} type="button" className="kasse-drink" data-drink={drink} onClick={() => addDrink(drink, 1)}
+              aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(PFAND)} Pfand. Im Bon: ${cart[drink]}`}>
+              <span className="kasse-drink-name">{DRINKS[drink].label}</span>
+              <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + {euro(PFAND)} Pfand</span>
+            </button>
+          ))}
+        </div>
+        <div className="kasse-coins" role="group" aria-label="Gegebenes Geld">
+          {COINS.map((coin) => (
+            <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>
+              {coinLabel(coin)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Right: the receipt, the total, and the key that books it. */}
+      <div className="kasse-receipt">
+        <div className="kasse-receipt-head">
+          <button type="button" className="kasse-log-button" onClick={() => { setConfirmDelete(null); setShowLog(true); }}>
+            Buchungen{today ? ` · ${today.bookings.length}` : ""}
+          </button>
+          <button type="button" className="kasse-clear" onClick={() => edit(() => EMPTY)} disabled={!hasDrinks && !cart.given} aria-label="Bon leeren" title="Bon leeren">{x}</button>
+        </div>
+
+        <ul className="kasse-lines" aria-label="Bon">
+          {!hasDrinks && !cart.given && <li className="kasse-empty">Noch nichts eingetragen</li>}
+          {(Object.keys(DRINKS) as Drink[]).filter((drink) => cart[drink] > 0).map((drink) => (
+            <li key={drink}>
+              <button type="button" className="kasse-line-minus" onClick={() => addDrink(drink, -1)} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
+              <span className="kasse-line-name">{cart[drink]}× {DRINKS[drink].label}</span>
+              <span className="kasse-line-sum">{euro(cart[drink] * DRINKS[drink].price)}</span>
+            </li>
+          ))}
+          {hasDrinks && (
+            <li className="kasse-line-pfand">
+              <span className="kasse-line-name">Pfand ({cart.all + cart.water}×)</span>
+              <span className="kasse-line-sum">{euro(pfand)}</span>
+            </li>
+          )}
+          {cart.given > 0 && (
+            <li className="kasse-line-given">
+              <button type="button" className="kasse-line-minus" onClick={() => edit((c) => ({ ...c, given: 0 }))} aria-label="Gegebenen Betrag löschen">{x}</button>
+              <span className="kasse-line-name">Gegeben</span>
+              <span className="kasse-line-sum">{euro(cart.given)}</span>
+            </li>
+          )}
+          {change.kind !== "none" && (
+            <li className="kasse-change" data-state={change.kind}>
+              <strong>{changeText}</strong>
+              {change.kind === "change" && <span>{coinList(change.coins)}</span>}
+            </li>
+          )}
+        </ul>
+
         <div className="kasse-total">
-          <span className="meta">Gesamt</span>
+          <span className="kasse-total-label">Gesamt</span>
           <strong>{euro(total)}</strong>
           <span className="kasse-split">Kasse {euro(kasse)} · Pfand {euro(pfand)}</span>
         </div>
-        <div className="kasse-change" data-state={change.kind}>
-          <span className="kasse-given">{cart.given ? `Gegeben ${euro(cart.given)}` : "Betrag optional"}</span>
-          <strong>{changeText}</strong>
-          {change.kind === "change" && <span className="kasse-coins-back">{coinList(change.coins)}</span>}
-        </div>
-        <button type="button" className="kasse-clear" onClick={() => edit(() => EMPTY)} disabled={!hasDrinks && !cart.given} aria-label="Bon leeren" title="Bon leeren">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
-        </button>
-      </div>
 
-      <div className="kasse-drinks">
-        {(Object.keys(DRINKS) as Drink[]).map((drink) => (
-          <div key={drink} className="kasse-drink" data-drink={drink}>
-            <button type="button" className="kasse-drink-add" onClick={() => addDrink(drink, 1)}
-              aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(PFAND)} Pfand. Im Bon: ${cart[drink]}`}>
-              <span className="kasse-drink-name">{DRINKS[drink].label}</span>
-              <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + Pfand</span>
-              {cart[drink] > 0 && <span className="kasse-drink-count" aria-hidden="true">{cart[drink]}×</span>}
-            </button>
-            <button type="button" className="kasse-drink-minus" onClick={() => addDrink(drink, -1)} disabled={!cart[drink]} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
-          </div>
-        ))}
-      </div>
-
-      <div className="kasse-coins" role="group" aria-label="Gegebenes Geld">
-        {COINS.map((coin) => (
-          <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>
-            {coinLabel(coin)}
-          </button>
-        ))}
-      </div>
-
-      <div className="kasse-actions">
-        <button type="button" className="kasse-log-button" onClick={() => { setConfirmDelete(null); setShowLog(true); }}>
-          Buchungen{today ? ` · ${today.bookings.length}` : ""}
-        </button>
         {booked && !hasDrinks ? (
           <button type="button" className="kasse-book" data-undo="true" onClick={undo} aria-label={`Buchung über ${euro(booked.total)} rückgängig machen`}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" /></svg>
-            Rückgängig · {euro(booked.total)}
+            Rückgängig
           </button>
         ) : (
           <button type="button" className="kasse-book" onClick={book} disabled={!hasDrinks}>
-            {hasDrinks ? `Buchen · ${euro(total)}` : "Getränk wählen"}
+            {hasDrinks ? "Bestätigen" : "Getränk wählen"}
           </button>
         )}
+        {error && <p role="alert" className="kasse-error">{error}</p>}
       </div>
 
-      {error && <p role="alert" className="kasse-error">{error}</p>}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{status}</div>
-
       <Modal open={showLog} onClose={() => setShowLog(false)} title="Buchungen heute" maxWidth={520} className="interior-modal">
         <div className="kasse-log">
           <div className="kasse-day-totals">
