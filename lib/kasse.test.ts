@@ -65,3 +65,15 @@ test("loose coin amounts go into the till without Pfand", () => {
   assert.equal(validCounts(0, 0, undefined, 0), false);
   assert.equal(validCounts(0, 0, undefined, 10_001), false);
 });
+
+test("kasse layout: stored values are cleaned and kept in range", async () => {
+  const { cleanLayout, DEFAULT_LAYOUT, percentAt, readLayout, KASSE_LAYOUT_KEY } = await import("./kasse-layout.ts");
+  assert.deepEqual(cleanLayout(null), DEFAULT_LAYOUT);
+  assert.deepEqual(cleanLayout({ split: 99, keys: 10, coins: "x", kasseTop: true, receiptLeft: "yes" }), { ...DEFAULT_LAYOUT, split: 60, keys: 30, kasseTop: true });
+  assert.equal(cleanLayout({ split: 0 }).split, 0);
+  assert.equal(percentAt(150, 300, [15, 60]), 50);
+  assert.equal(percentAt(10, 300, [15, 60]), 15);
+  assert.equal(percentAt(10, 0, [15, 60]), 15);
+  assert.deepEqual(readLayout({ getItem: (key: string) => (key === KASSE_LAYOUT_KEY ? "{broken" : null) }), DEFAULT_LAYOUT);
+  assert.deepEqual(readLayout({ getItem: () => JSON.stringify({ keys: 40 }) }).keys, 40);
+});

@@ -2315,6 +2315,7 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse {
   flex-shrink: 0;
   display: grid;
+  position: relative;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   /* Fixed to the space left on screen: a long receipt scrolls inside its list, the page stays put. */
   grid-template-rows: minmax(0, 1fr);
@@ -2348,6 +2349,21 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-drink[data-drink="water"] { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.08), inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .kasse-drink-name { font-size: clamp(18px, 2.8vw, 26px); font-weight: 750; letter-spacing: -0.02em; line-height: 1.05; }
 .kasse-drink-price { font-size: 13px; opacity: 0.85; line-height: 1.3; }
+/* Tap feedback borrowed from the counting buttons (ring, ripple, rising pill). */
+.kasse-coin, .kasse-drink { position: relative; isolation: isolate; overflow: hidden; --tone: var(--petrol); --tone-soft: color-mix(in oklab, var(--petrol) 14%, transparent); --pop-ink: #ffffff; --press-feedback: var(--petrol); }
+.kasse-drink[data-drink="all"] { --tone: #ffffff; --tone-soft: rgba(255, 255, 255, 0.24); --pop-ink: var(--petrol); --press-feedback: var(--yellow); }
+.kasse-drink[data-drink="water"] { --tone: var(--yellow-ink); --tone-soft: rgba(16, 34, 43, 0.12); --pop-ink: var(--yellow); --press-feedback: var(--petrol); }
+.kasse-coin > :not([aria-hidden]), .kasse-drink > :not([aria-hidden]) { position: relative; z-index: 2; }
+.kasse-coin::after, .kasse-drink::after {
+  content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--press-feedback); opacity: 0; transition: opacity 0.35s ease-out;
+}
+.kasse-coin[data-flash="true"]::after, .kasse-drink[data-flash="true"]::after { opacity: 1; transition-duration: 0s; }
+.kasse-pop {
+  position: absolute; z-index: 4; padding: 3px 9px; border-radius: 999px; background: var(--tone); color: var(--pop-ink);
+  font-size: 15px; font-weight: 750; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums;
+  pointer-events: none; box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.4); animation: counter-pop 0.75s var(--ease-out) forwards;
+}
 
 /* Right: the receipt, the total and the confirm key. */
 .kasse-receipt { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 8px; border-radius: 14px; background: var(--well); box-shadow: var(--shadow-well); }
@@ -2527,3 +2543,54 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-stats-table td[data-tone="short"] { color: var(--flag); font-weight: 600; }
 @media (max-width: 640px) { .kasse-stats-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kasse-stats { padding: 12px; } }
 @media (max-width: 640px) { .kasse-stats-table :is(th, td):nth-child(4) { display: none; } }
+
+/* ── Arranging the count screen with the till (per device) ────
+   Konto → Kasse anordnen: drag the borders, swap sides; values live in localStorage. */
+
+.count-screen[data-kasse][data-split] .count-grid { flex-grow: var(--split); flex-shrink: 1; flex-basis: 0; min-height: 80px; max-height: none; }
+.count-screen[data-kasse][data-split] .kasse { flex-grow: calc(100 - var(--split)); flex-shrink: 1; flex-basis: 0; max-height: none; }
+.count-screen[data-kasse-top] .kasse { order: 1; }
+.count-screen[data-kasse-top] .layout-handle-split { order: 2; }
+.count-screen[data-kasse-top] .count-grid { order: 3; }
+
+.kasse[data-keys] { grid-template-columns: minmax(0, var(--keys)) minmax(0, 1fr); }
+.kasse[data-receipt-left] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.kasse[data-receipt-left][data-keys] { grid-template-columns: minmax(0, 1fr) minmax(0, var(--keys)); }
+.kasse[data-receipt-left] .kasse-keys { order: 2; }
+.kasse[data-coins] .kasse-keys { grid-template-rows: minmax(0, var(--coins)) minmax(60px, 1fr); }
+.kasse[data-drinks-top] .kasse-keys { grid-template-rows: minmax(76px, 1fr) minmax(0, 1.6fr); }
+.kasse[data-drinks-top][data-coins] .kasse-keys { grid-template-rows: minmax(60px, 1fr) minmax(0, var(--coins)); }
+.kasse[data-drinks-top] .kasse-drinks { order: -1; }
+.kasse-keys, .kasse-coins { position: relative; }
+
+.count-screen[data-arranging] :is(.counter-button, .kasse button) { pointer-events: none; }
+.count-screen[data-arranging] :is(.count-grid, .kasse-coins, .kasse-drinks, .kasse-receipt) { outline: 2px dashed color-mix(in oklab, var(--petrol) 55%, transparent); outline-offset: 3px; border-radius: 14px; }
+
+.layout-handle { position: absolute; z-index: 20; display: grid; place-items: center; touch-action: none; cursor: row-resize; outline: none; }
+.layout-handle[data-axis="x"] { cursor: col-resize; }
+.layout-handle > span { border-radius: 999px; background: var(--petrol); box-shadow: 0 0 0 3px var(--panel), 0 4px 12px -4px rgba(0, 0, 0, 0.5); transition: transform 0.2s var(--ease-spring); }
+.layout-handle[data-dragging] > span, .layout-handle:focus-visible > span { transform: scale(1.25); background: var(--ink); }
+.layout-handle[data-axis="y"] { left: 0; right: 0; height: 32px; }
+.layout-handle[data-axis="y"] > span { width: 72px; height: 9px; }
+.layout-handle[data-axis="x"] { top: 0; bottom: 0; width: 32px; }
+.layout-handle[data-axis="x"] > span { width: 9px; height: 72px; }
+/* Between the key column and the receipt (half the 10px gap away from the keys). */
+.layout-handle-keys { right: -5px; transform: translateX(50%); }
+.kasse[data-receipt-left] .layout-handle-keys { right: auto; left: -5px; transform: translateX(-50%); }
+/* Between coins and drinks (half the 8px gap). */
+.layout-handle-coins { bottom: -4px; transform: translateY(50%); }
+.kasse[data-drinks-top] .layout-handle-coins { bottom: auto; top: -4px; transform: translateY(-50%); }
+/* Between the visit buttons and the till: a zero-height row in the page flow. */
+.layout-handle.layout-handle-split { position: relative; flex: none; height: 0; left: auto; right: auto; }
+.layout-handle.layout-handle-split::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; height: 32px; }
+.layout-handle.layout-handle-split > span { position: absolute; left: 50%; top: 0; translate: -50% -50%; }
+
+.layout-toolbar {
+  position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 60; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px;
+  width: max-content; max-width: calc(100vw - 24px); padding: 8px; border-radius: 16px;
+  background: var(--panel); box-shadow: 0 0 0 1px var(--hairline), 0 16px 40px -14px rgba(0, 0, 0, 0.5);
+}
+.layout-toolbar-hint { flex-basis: 100%; text-align: center; font-size: 12px; color: var(--ink-3); }
+.layout-toolbar button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); box-shadow: var(--shadow-cap); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.layout-toolbar button.layout-toolbar-done { background: var(--petrol); color: #ffffff; }

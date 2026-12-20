@@ -19,6 +19,7 @@ import { readRecords } from "@/lib/sync-state";
 import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
 import LegalLinks from "./legal-links";
+import { KASSE_ARRANGE_FLAG } from "@/lib/kasse-layout";
 import { KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readGivenEnabled, readKasseVisible } from "@/lib/kasse";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
@@ -225,6 +226,16 @@ export default function Account({ user }: { user: { username: string; role: stri
             <span aria-hidden="true" />
           </label>
         </section>
+      )}
+
+      {kasseVisible && (
+        <Link href="/" className="manage-events-link" onClick={() => { try { sessionStorage.setItem(KASSE_ARRANGE_FLAG, "1"); } catch { /* ignore */ } }}>
+          <span>
+            <strong>Kasse anordnen</strong>
+            <small>Bereiche verschieben und in der Größe ändern, so wie es auf diesem Gerät passt</small>
+          </span>
+          <span aria-hidden="true">→</span>
+        </Link>
       )}
 
       <AccordionSection title="Pfand & Wechselgeld" description="Pfand pro Getränk und Wechselgeld für den Kassenabschluss" meta="Kasse">
