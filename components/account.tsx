@@ -20,6 +20,7 @@ import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
 import LegalLinks from "./legal-links";
 import { KASSE_ARRANGE_FLAG } from "@/lib/kasse-layout";
+import MusicSettings from "@/components/music-settings";
 import { KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readGivenEnabled, readKasseVisible } from "@/lib/kasse";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
@@ -235,6 +236,8 @@ export default function Account({ user }: { user: { username: string; role: stri
         </span>
         <span aria-hidden="true">→</span>
       </Link>
+
+      <MusicSettings />
 
       <AccordionSection title="Pfand & Wechselgeld" description="Pfand pro Getränk und Wechselgeld für den Kassenabschluss" meta="Kasse">
         <KasseSettingsCard admin={user.role === "admin"} />

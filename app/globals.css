@@ -2603,3 +2603,32 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .layout-toolbar-hint { max-width: 46ch; padding: 0 6px; font-size: 12px; line-height: 1.3; color: var(--ink-3); }
 .layout-toolbar button { flex-shrink: 0; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); box-shadow: var(--shadow-cap); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .layout-toolbar button.layout-toolbar-done { background: var(--petrol); color: #ffffff; }
+
+/* ── Music (Music Assistant in a panel over the app) ─────────── */
+
+.music-setting .setting-row-text { flex: 1; }
+.music-setting-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 6px; }
+.music-setting-form input { font-size: 15px; }
+
+.music-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 80;
+  display: flex; flex-direction: column; width: min(460px, 100vw);
+  padding: calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
+  background: var(--panel); box-shadow: -18px 0 48px -24px rgba(0, 0, 0, 0.55);
+  transform: translateX(105%); transition: transform 0.32s var(--ease-out); pointer-events: none;
+}
+.music-panel[data-open] { transform: none; pointer-events: auto; }
+.music-panel-head { display: flex; align-items: center; gap: 10px; padding: 4px 4px 10px; }
+.music-panel-head strong { display: inline-flex; align-items: center; gap: 8px; flex: 1; font-size: 16px; }
+.music-panel-link { font-size: 13px; font-weight: 600; color: var(--petrol); }
+.music-panel-close { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--well); color: var(--ink); cursor: pointer; }
+.music-panel-close svg { width: 20px; height: 20px; }
+.music-frame { flex: 1; width: 100%; min-height: 0; border: 0; border-radius: 14px; background: var(--well); }
+.music-panel-note { flex: 1; padding: 14px; border-radius: 14px; background: var(--flag-soft); font-size: 14px; }
+.music-panel-note p { margin: 6px 0 0; color: var(--ink-2); }
+.music-panel-foot { margin: 8px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
+.music-pill {
+  position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 70;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--ink); color: var(--panel); box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.5); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+}

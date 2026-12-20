@@ -22,6 +22,7 @@ import { useVisitSync } from "@/lib/use-visit-sync";
 import { createId, getDevice } from "@/lib/device";
 import SyncStatus from "@/components/sync-status";
 import KassePanel from "@/components/kasse-panel";
+import { MusicIcon, toggleMusic, useMusicUrl } from "@/components/music-overlay";
 import { FreeArranger, layoutVars, saveFreeLayout, snapshotLayout, useFreeLayout, useKasseArranging } from "@/components/kasse-layout";
 import type { FreeLayout } from "@/lib/kasse-layout";
 import { KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readKasseVisible } from "@/lib/kasse";
@@ -69,6 +70,7 @@ export default function Counter({ user }: { user: { id: string; username: string
     window.addEventListener(KASSE_SETTING_EVENT, read);
     return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_SETTING_EVENT, read); };
   }, []);
+  const musicUrl = useMusicUrl();
   // Per-device, per-screen-size arrangement of every key (Konto → Kasse anordnen).
   const { key: layoutKey, layout: savedLayout } = useFreeLayout(kasseVisible);
   const arranging = useKasseArranging();
@@ -376,6 +378,12 @@ export default function Counter({ user }: { user: { id: string; username: string
             <Icon name="meal" />
             <span className="stats-label">Essen</span>
           </Link>
+          {musicUrl && (
+            <button type="button" className="header-tool header-music-btn" onClick={toggleMusic} aria-label="Musik" title="Musik (Music Assistant)">
+              <MusicIcon />
+              <span className="stats-label">Musik</span>
+            </button>
+          )}
         </div>
 
         <div className="count-header-center">
