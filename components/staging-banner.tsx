@@ -7,7 +7,7 @@ export default function StagingEnvironment() {
   useEffect(() => {
     // "staging" must be a whole hostname part (e.g. "staging.example.de", "app-staging.vercel.app").
     const resolved = process.env.NEXT_PUBLIC_IS_STAGING === "true"
-      || /(^|[.-])staging([.-]|$)/.test(location.hostname) || location.hostname === "localhost";
+      || /(^|[.-])staging([.-]|$)/.test(location.hostname);
     document.documentElement.dataset.environment = resolved ? "staging" : "production";
     setStaging(resolved);
   }, []);

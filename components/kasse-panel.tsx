@@ -160,17 +160,6 @@ export default function KassePanel() {
 
         <ul className="kasse-lines" aria-label="Bon">
           {!hasItems && !cart.given && <li className="kasse-empty">Noch nichts eingetragen</li>}
-          {drinkKeys.filter((drink) => cart[drink] > 0).map((drink) => (
-            <li key={drink} className="kasse-line-drink" data-drink={drink}>
-              <span className="kasse-stepper" role="group" aria-label={`${DRINKS[drink].label}: Anzahl ${cart[drink]}`}>
-                <button type="button" onClick={() => addDrink(drink, -1)} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
-                <output aria-live="polite">{cart[drink]}×</output>
-                <button type="button" onClick={() => addDrink(drink, 1)} disabled={cart[drink] >= MAX_DRINKS} aria-label={`${DRINKS[drink].label}: eins mehr`}>+</button>
-              </span>
-              <span className="kasse-line-name">{DRINKS[drink].label}</span>
-              <span className="kasse-line-sum">{euro(cart[drink] * DRINKS[drink].price)}</span>
-            </li>
-          ))}
           {COINS.map((coin) => [coin, cart.extras.filter((c) => c === coin).length] as const).filter(([, n]) => n > 0).map(([coin, n]) => (
             <li key={coin} className="kasse-line-drink kasse-line-coin">
               <span className="kasse-stepper" role="group" aria-label={`${coinLabel(coin)}: ${n}×`}>
@@ -180,6 +169,17 @@ export default function KassePanel() {
               </span>
               <span className="kasse-line-name">{coinLabel(coin)}</span>
               <span className="kasse-line-sum">{euro(n * coin)}</span>
+            </li>
+          ))}
+          {drinkKeys.filter((drink) => cart[drink] > 0).map((drink) => (
+            <li key={drink} className="kasse-line-drink" data-drink={drink}>
+              <span className="kasse-stepper" role="group" aria-label={`${DRINKS[drink].label}: Anzahl ${cart[drink]}`}>
+                <button type="button" onClick={() => addDrink(drink, -1)} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
+                <output aria-live="polite">{cart[drink]}×</output>
+                <button type="button" onClick={() => addDrink(drink, 1)} disabled={cart[drink] >= MAX_DRINKS} aria-label={`${DRINKS[drink].label}: eins mehr`}>+</button>
+              </span>
+              <span className="kasse-line-name">{DRINKS[drink].label}</span>
+              <span className="kasse-line-sum">{euro(cart[drink] * DRINKS[drink].price)}</span>
             </li>
           ))}
           {hasDrinks && pfand > 0 && (

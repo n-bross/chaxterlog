@@ -791,7 +791,8 @@ body:has(> .count-screen) { display: flex; flex-direction: column; height: 100dv
   align-items: start;
   width: 100%;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 1 1 0;
+  align-content: start;
   position: relative;
   z-index: 2;
 }
@@ -819,14 +820,15 @@ body:has(> .count-screen) { display: flex; flex-direction: column; height: 100dv
 .counter-count {
   position: relative;
   z-index: 2;
-  margin: auto 0;
+  flex-shrink: 0;
   font-size: clamp(32px, min(26cqw, 36cqh), 128px);
   font-weight: 750;
   line-height: 1;
   letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
 }
-.counter-bottom-section { position: relative; z-index: 2; display: flex; justify-content: center; width: 100%; flex-shrink: 0; }
+/* Top and bottom share the free space evenly, so the number sits in the middle of the key. */
+.counter-bottom-section { position: relative; z-index: 2; display: flex; justify-content: center; align-items: flex-end; width: 100%; flex: 1 1 0; }
 .counter-hold-hint {
   font-size: clamp(10px, min(4cqw, 7cqh), 13px);
   font-weight: 550;
