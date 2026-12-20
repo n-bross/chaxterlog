@@ -11,7 +11,7 @@ import type { FunctionReturnType } from "convex/server";
 import { Modal } from "./interior/modal";
 
 /** How long the Buchen key offers to take the last booking back. Any new tap ends it sooner. */
-const UNDO_MS = 7_500;
+const UNDO_MS = 4_000;
 const EMPTY: Cart = { all: 0, water: 0, extras: [], given: 0 };
 
 type Booked = { id: string; total: number; at: number };
