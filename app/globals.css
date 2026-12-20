@@ -2394,11 +2394,11 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   transition: transform 0.3s var(--ease-spring), opacity 0.15s ease, background-color 0.15s ease;
 }
 .kasse-book svg { width: 22px; height: 22px; flex-shrink: 0; }
-.kasse-book[data-undo="true"] { position: relative; isolation: isolate; overflow: hidden; background: var(--cap); color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
-/* The undo timer: a petrol band that shrinks across the key until undo is no longer possible. */
-.kasse-undo-timer { position: absolute; inset: 0; z-index: -1; background: color-mix(in oklab, var(--petrol) 22%, transparent); transform-origin: left center; animation: kasse-undo-run linear forwards; }
+.kasse-book[data-undo="true"] { position: relative; isolation: isolate; overflow: hidden; }
+/* The undo timer: a light grey veil over the petrol key that shrinks until undo is no longer possible. */
+.kasse-undo-timer { position: absolute; inset: 0; z-index: -1; background: rgba(225, 230, 233, 0.34); transform-origin: left center; animation: kasse-undo-run linear forwards; }
 @keyframes kasse-undo-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) { .kasse-undo-timer { animation-timing-function: steps(15, end); } }
+@media (prefers-reduced-motion: reduce) { .kasse-undo-timer { animation-timing-function: steps(8, end); } }
 .kasse-book:disabled { opacity: 0.45; }
 .kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book, .kasse-line-minus, .kasse-clear, .kasse-stepper button, .kasse-given-pad button, .kasse-given-toggle):not(:disabled):active { transform: translateY(1px) scale(0.96); transition-duration: 0.08s; transition-timing-function: ease-out; }
 @media (hover: hover) and (pointer: fine) {
