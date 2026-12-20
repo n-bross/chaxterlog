@@ -2314,18 +2314,18 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse button:disabled { cursor: default; }
 
 /* Left: big keys, drinks on top, coins below. */
-.kasse-keys { display: grid; grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
+.kasse-keys { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-width: 0; }
 .kasse-drinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .kasse-drink {
-  min-height: 86px; min-width: 0;
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px;
-  padding: 10px 14px; border: 0; border-radius: 16px; text-align: left;
+  height: 56px; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  padding: 4px 8px; border: 0; border-radius: 14px; text-align: center;
   transition: transform 0.3s var(--ease-spring), filter 0.15s ease;
 }
 .kasse-drink[data-drink="all"] { background: var(--petrol); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--petrol-deep); }
 .kasse-drink[data-drink="water"] { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
-.kasse-drink-name { font-size: clamp(20px, 3.4vw, 30px); font-weight: 750; letter-spacing: -0.02em; line-height: 1.05; }
-.kasse-drink-price { font-size: 12px; opacity: 0.85; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-drink-name { font-size: clamp(15px, 2.2vw, 19px); font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
+.kasse-drink-price { font-size: 11px; opacity: 0.85; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .kasse-coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); gap: 6px; }
 .kasse-coin {
@@ -2381,9 +2381,9 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 /* Phones: half keys, half receipt, so the lines stay readable. */
 @media (max-width: 520px) {
   .kasse { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; }
-  .kasse-drink { min-height: 76px; padding: 8px 10px; }
-  .kasse-drink-name { font-size: 20px; }
-  .kasse-drink-price { font-size: 11px; white-space: normal; }
+  .kasse-drink { height: 48px; padding: 4px 6px; }
+  .kasse-drink-name { font-size: 15px; }
+  .kasse-drink-price { display: none; }
   .kasse-coins { grid-auto-rows: minmax(46px, 1fr); }
   .kasse-coin { font-size: 15px; border-radius: 12px; }
   .kasse-receipt { padding: 6px; gap: 6px; }
@@ -2401,8 +2401,7 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 
 @media (max-width: 380px) {
   .kasse-drinks { gap: 6px; }
-  .kasse-drink { padding: 8px 7px; }
-  .kasse-drink-name { font-size: 16px; letter-spacing: -0.03em; }
+  .kasse-drink { padding: 4px 4px; }
 }
 
 .kasse-log { display: flex; flex-direction: column; gap: 12px; }

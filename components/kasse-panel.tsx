@@ -101,21 +101,21 @@ export default function KassePanel() {
 
   return (
     <section className="kasse" aria-label="Getränkekasse">
-      {/* Left: big keys. */}
+      {/* Left: big keys, coins on top, drinks below. */}
       <div className="kasse-keys">
+        <div className="kasse-coins" role="group" aria-label="Gegebenes Geld">
+          {COINS.map((coin) => (
+            <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>
+              {coinLabel(coin)}
+            </button>
+          ))}
+        </div>
         <div className="kasse-drinks">
           {(Object.keys(DRINKS) as Drink[]).map((drink) => (
             <button key={drink} type="button" className="kasse-drink" data-drink={drink} onClick={() => addDrink(drink, 1)}
               aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(PFAND)} Pfand. Im Bon: ${cart[drink]}`}>
               <span className="kasse-drink-name">{DRINKS[drink].label}</span>
-              <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + {euro(PFAND)} Pfand</span>
-            </button>
-          ))}
-        </div>
-        <div className="kasse-coins" role="group" aria-label="Gegebenes Geld">
-          {COINS.map((coin) => (
-            <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>
-              {coinLabel(coin)}
+              <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + Pfand</span>
             </button>
           ))}
         </div>

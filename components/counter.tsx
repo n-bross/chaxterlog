@@ -464,7 +464,7 @@ export default function Counter({ user }: { user: { id: string; username: string
 
               <span className="counter-bottom-section">
                 <span className="counter-hold-hint" aria-hidden="true">
-                  {holdingGroup === group ? "Weiter halten: −1" : "Halten: −1"}
+                  {holdingGroup === group ? "Weiter halten …" : "Lange drücken: −1"}
                 </span>
               </span>
             </button>
@@ -472,7 +472,8 @@ export default function Counter({ user }: { user: { id: string; username: string
         })}
       </div>
 
-      <div className="count-actions" aria-label="Korrekturen">
+      {/* With the Kasse shown, a long press on a counting button is the correction; Undo/Redo give their room to the till. */}
+      {!kasseVisible && <div className="count-actions" aria-label="Korrekturen">
         <button
           type="button"
           onClick={redo}
@@ -493,7 +494,7 @@ export default function Counter({ user }: { user: { id: string; username: string
           <Icon name="undo" />
           <span>Undo</span>
         </button>
-      </div>
+      </div>}
       {kasseVisible && <KassePanel />}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{feedback}</div>
       {syncStatus.state === "conflict" && <div role="alert" className="error-message">{syncStatus.message} <Link className="underline" href="/login">Anmelden</Link></div>}
