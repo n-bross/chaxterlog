@@ -22,8 +22,8 @@ import { useVisitSync } from "@/lib/use-visit-sync";
 import { createId, getDevice } from "@/lib/device";
 import SyncStatus from "@/components/sync-status";
 import KassePanel from "@/components/kasse-panel";
-import { LayoutHandle, saveLayout, setArranging, useKasseArranging, useKasseLayout } from "@/components/kasse-layout";
-import { LIMITS, percentAt } from "@/lib/kasse-layout";
+import { FreeArranger, layoutVars, saveFreeLayout, snapshotLayout, useFreeLayout, useKasseArranging } from "@/components/kasse-layout";
+import type { FreeLayout } from "@/lib/kasse-layout";
 import { KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readKasseVisible } from "@/lib/kasse";
 import type { ChaxterEvent } from "@/lib/events";
 
@@ -69,21 +69,19 @@ export default function Counter({ user }: { user: { id: string; username: string
     window.addEventListener(KASSE_SETTING_EVENT, read);
     return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_SETTING_EVENT, read); };
   }, []);
-  // Per-device arrangement of buttons and till (Konto → Kasse anordnen).
-  const layout = useKasseLayout();
+  // Per-device, per-screen-size arrangement of every key (Konto → Kasse anordnen).
+  const { key: layoutKey, layout: savedLayout } = useFreeLayout();
   const arranging = useKasseArranging() && kasseVisible;
-  const gridRef = useRef<HTMLDivElement>(null);
-  function splitAt(y: number | null, delta = 0) {
-    const grid = gridRef.current;
-    const kasse = grid?.parentElement?.querySelector<HTMLElement>(".kasse");
-    if (!grid || !kasse) return;
-    const g = grid.getBoundingClientRect();
-    const k = kasse.getBoundingClientRect();
-    const top = Math.min(g.top, k.top);
-    const bottom = Math.max(g.bottom, k.bottom);
-    const offset = y === null ? g.height + (delta / 100) * (bottom - top) : layout.kasseTop ? bottom - y : y - top;
-    saveLayout({ split: percentAt(offset, bottom - top, LIMITS.split) });
-  }
+  const mainRef = useRef<HTMLElement>(null);
+  const [draftLayout, setDraftLayout] = useState<FreeLayout | null>(null);
+  const [snapshot, setSnapshot] = useState<{ key: string; layout: FreeLayout } | null>(null);
+  const freeLayout = kasseVisible ? (draftLayout ?? savedLayout ?? (arranging && snapshot?.key === layoutKey ? snapshot.layout : null)) : null;
+  // Arranging a screen size for the first time starts from where everything sits right now.
+  useEffect(() => {
+    if (!arranging || freeLayout || !layoutKey) return;
+    const frame = requestAnimationFrame(() => { if (mainRef.current) setSnapshot({ key: layoutKey, layout: snapshotLayout(mainRef.current) }); });
+    return () => cancelAnimationFrame(frame);
+  }, [arranging, freeLayout, layoutKey]);
   const timers = useRef<Partial<Record<AgeGroup, ReturnType<typeof setTimeout>>>>({});
   const holdTimers = useRef<Record<AgeGroup, ReturnType<typeof setTimeout> | null>>({ u15: null, o15: null });
   const isLongPressRef = useRef<Record<AgeGroup, boolean>>({ u15: false, o15: false });
@@ -359,10 +357,10 @@ export default function Counter({ user }: { user: { id: string; username: string
     <main
       className="count-screen"
       data-kasse={kasseVisible || undefined}
-      data-split={(kasseVisible && layout.split > 0) || undefined}
-      data-kasse-top={(kasseVisible && layout.kasseTop) || undefined}
+      ref={mainRef}
+      data-free={freeLayout ? true : undefined}
       data-arranging={arranging || undefined}
-      style={{ "--split": layout.split } as React.CSSProperties}
+      style={freeLayout ? layoutVars(freeLayout) : undefined}
     >
       <header className="count-header">
         <div className="count-header-left">
@@ -441,7 +439,7 @@ export default function Counter({ user }: { user: { id: string; username: string
       )}
 
       {/* Big Counting Buttons with Latest Editor directly on the respective button */}
-      <div className="count-grid" ref={gridRef}>
+      <div className="count-grid">
         {([ ["u15", "U15", "counter-blue"], ["o15", "Ü15", "counter-yellow"] ] as const).map(([group, label, color]) => {
           const groupLatest = latestByGroup[group];
           // When it was tapped, not the visit time: a backfilled visit carries midnight of its day.
@@ -460,6 +458,7 @@ export default function Counter({ user }: { user: { id: string; username: string
               onClick={(e) => handleClick(group, e)}
               aria-label={`${label}: einen Besuch zählen (Tippen für +1, gedrückt halten zum Abziehen für -1). Stand am ${selectedDay}: ${counts[group]}`}
               className={`counter-button ${color}`}
+              data-fl={group}
               data-flash={flash[group]}
               data-decrement={decrementFlash[group]}
               data-holding={holdingGroup === group}
@@ -519,20 +518,10 @@ export default function Counter({ user }: { user: { id: string; username: string
           <span>Undo</span>
         </button>
       </div>}
-      {arranging && (
-        <LayoutHandle axis="y" className="layout-handle-split" label="Höhe der Besucherknöpfe" value={layout.split}
-          onMove={({ y }) => splitAt(y)} onNudge={(delta) => splitAt(null, layout.kasseTop ? -delta : delta)} />
-      )}
       {kasseVisible && <KassePanel />}
-      {arranging && (
-        <div className="layout-toolbar" role="toolbar" aria-label="Kasse anordnen">
-          <span className="layout-toolbar-hint">Ränder ziehen, um die Größen zu ändern</span>
-          <button type="button" onClick={() => saveLayout({ kasseTop: !layout.kasseTop })}>{layout.kasseTop ? "Kasse nach unten" : "Kasse nach oben"}</button>
-          <button type="button" onClick={() => saveLayout({ receiptLeft: !layout.receiptLeft })}>{layout.receiptLeft ? "Bon nach rechts" : "Bon nach links"}</button>
-          <button type="button" onClick={() => saveLayout({ drinksTop: !layout.drinksTop })}>{layout.drinksTop ? "Getränke nach unten" : "Getränke nach oben"}</button>
-          <button type="button" onClick={() => saveLayout(null)}>Zurücksetzen</button>
-          <button type="button" className="layout-toolbar-done" onClick={() => setArranging(false)}>Fertig</button>
-        </div>
+      {arranging && freeLayout && (
+        <FreeArranger mainRef={mainRef} sizeKey={layoutKey} shown={freeLayout} onDraft={setDraftLayout}
+          onReset={() => { setSnapshot(null); saveFreeLayout(layoutKey, null); }} />
       )}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{feedback}</div>
       {syncStatus.state === "conflict" && <div role="alert" className="error-message">{syncStatus.message} <Link className="underline" href="/login">Anmelden</Link></div>}

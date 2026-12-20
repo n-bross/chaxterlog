@@ -66,14 +66,27 @@ test("loose coin amounts go into the till without Pfand", () => {
   assert.equal(validCounts(0, 0, undefined, 10_001), false);
 });
 
-test("kasse layout: stored values are cleaned and kept in range", async () => {
-  const { cleanLayout, DEFAULT_LAYOUT, percentAt, readLayout, KASSE_LAYOUT_KEY } = await import("./kasse-layout.ts");
-  assert.deepEqual(cleanLayout(null), DEFAULT_LAYOUT);
-  assert.deepEqual(cleanLayout({ split: 99, keys: 10, coins: "x", kasseTop: true, receiptLeft: "yes" }), { ...DEFAULT_LAYOUT, split: 60, keys: 30, kasseTop: true });
-  assert.equal(cleanLayout({ split: 0 }).split, 0);
-  assert.equal(percentAt(150, 300, [15, 60]), 50);
-  assert.equal(percentAt(10, 300, [15, 60]), 15);
-  assert.equal(percentAt(10, 0, [15, 60]), 15);
-  assert.deepEqual(readLayout({ getItem: (key: string) => (key === KASSE_LAYOUT_KEY ? "{broken" : null) }), DEFAULT_LAYOUT);
-  assert.deepEqual(readLayout({ getItem: () => JSON.stringify({ keys: 40 }) }).keys, 40);
+test("kasse layout: boxes stay on the grid, layouts are kept per screen size", async () => {
+  const { boxFromRect, clampBox, cleanLayout, ITEMS, KASSE_LAYOUTS_KEY, moveBox, readLayouts, resizeBox, sizeKey } = await import("./kasse-layout.ts");
+  assert.equal(sizeKey(1280, 800), "1300x800");
+  assert.equal(sizeKey(1276, 812), "1300x800");
+  assert.deepEqual(clampBox({ x: 22, y: -3, w: 5, h: 0 }), { x: 19, y: 0, w: 5, h: 1 });
+  assert.deepEqual(moveBox({ x: 2, y: 2, w: 4, h: 4 }, 30, -1), { x: 20, y: 1, w: 4, h: 4 });
+  assert.deepEqual(resizeBox({ x: 20, y: 0, w: 2, h: 2 }, 10, -5), { x: 20, y: 0, w: 4, h: 1 });
+  // A 1000 × 1000 px canvas with 8 px gaps: one step is (1000 + 8) / 24 = 42 px.
+  assert.deepEqual(boxFromRect({ left: 42, top: 84, width: 118, height: 160 }, { left: 0, top: 0, width: 1000, height: 1000, gap: 8 }), { x: 1, y: 2, w: 3, h: 4 });
+  const full = Object.fromEntries(ITEMS.map((item, i) => [item, { x: i, y: i, w: 2, h: 2 }]));
+  assert.ok(cleanLayout(full));
+  assert.equal(cleanLayout({ ...full, receipt: undefined }), null);
+  const stored = JSON.stringify({ "1300x800": full, "800x1200": { u15: {} }, junk: full });
+  assert.deepEqual(Object.keys(readLayouts({ getItem: (key: string) => (key === KASSE_LAYOUTS_KEY ? stored : null) })), ["1300x800"]);
+  assert.deepEqual(readLayouts({ getItem: () => "{broken" }), {});
+});
+
+test("kasse layout: overlapping boxes are found", async () => {
+  const { ITEMS, overlapping } = await import("./kasse-layout.ts");
+  const layout = Object.fromEntries(ITEMS.map((item, i) => [item, { x: (i % 6) * 4, y: Math.floor(i / 6) * 4, w: 4, h: 4 }])) as never;
+  assert.equal(overlapping(layout).size, 0);
+  const moved = { ...(layout as Record<string, unknown>), water: { x: 1, y: 1, w: 2, h: 2 } } as never;
+  assert.deepEqual([...overlapping(moved)].sort(), ["u15", "water"]);
 });

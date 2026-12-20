@@ -2544,53 +2544,60 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 @media (max-width: 640px) { .kasse-stats-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kasse-stats { padding: 12px; } }
 @media (max-width: 640px) { .kasse-stats-table :is(th, td):nth-child(4) { display: none; } }
 
-/* ── Arranging the count screen with the till (per device) ────
-   Konto → Kasse anordnen: drag the borders, swap sides; values live in localStorage. */
+/* ── Free arrangement (Konto → Kasse anordnen) ───────────────
+   Every key and the receipt sit on a 24 × 24 grid below the header, placed by
+   --fl-<item>-c/-r variables on the count screen; saved per device and screen size.
+   The wrappers dissolve (display: contents) so each key is a grid item of its own. */
 
-.count-screen[data-kasse][data-split] .count-grid { flex-grow: var(--split); flex-shrink: 1; flex-basis: 0; min-height: 80px; max-height: none; }
-.count-screen[data-kasse][data-split] .kasse { flex-grow: calc(100 - var(--split)); flex-shrink: 1; flex-basis: 0; max-height: none; }
-.count-screen[data-kasse-top] .kasse { order: 1; }
-.count-screen[data-kasse-top] .layout-handle-split { order: 2; }
-.count-screen[data-kasse-top] .count-grid { order: 3; }
-
-.kasse[data-keys] { grid-template-columns: minmax(0, var(--keys)) minmax(0, 1fr); }
-.kasse[data-receipt-left] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
-.kasse[data-receipt-left][data-keys] { grid-template-columns: minmax(0, 1fr) minmax(0, var(--keys)); }
-.kasse[data-receipt-left] .kasse-keys { order: 2; }
-.kasse[data-coins] .kasse-keys { grid-template-rows: minmax(0, var(--coins)) minmax(60px, 1fr); }
-.kasse[data-drinks-top] .kasse-keys { grid-template-rows: minmax(76px, 1fr) minmax(0, 1.6fr); }
-.kasse[data-drinks-top][data-coins] .kasse-keys { grid-template-rows: minmax(60px, 1fr) minmax(0, var(--coins)); }
-.kasse[data-drinks-top] .kasse-drinks { order: -1; }
-.kasse-keys, .kasse-coins { position: relative; }
+.count-screen[data-free] {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  grid-template-rows: auto repeat(24, minmax(0, 1fr));
+  gap: 8px;
+  overflow: hidden;
+}
+.count-screen[data-free] > .count-header { grid-column: 1 / -1; grid-row: 1; }
+.count-screen[data-free] > .error-message { grid-column: 1 / -1; grid-row: 2; z-index: 30; align-self: start; }
+.count-screen[data-free] :is(.count-grid, .kasse, .kasse-keys, .kasse-coins, .kasse-drinks) { display: contents; }
+.count-screen[data-free] [data-fl] { min-width: 0; min-height: 0; }
+.count-screen[data-free] [data-fl="u15"] { grid-column: var(--fl-u15-c); grid-row: var(--fl-u15-r); }
+.count-screen[data-free] [data-fl="o15"] { grid-column: var(--fl-o15-c); grid-row: var(--fl-o15-r); }
+.count-screen[data-free] [data-fl="coin-5"] { grid-column: var(--fl-coin-5-c); grid-row: var(--fl-coin-5-r); }
+.count-screen[data-free] [data-fl="coin-10"] { grid-column: var(--fl-coin-10-c); grid-row: var(--fl-coin-10-r); }
+.count-screen[data-free] [data-fl="coin-20"] { grid-column: var(--fl-coin-20-c); grid-row: var(--fl-coin-20-r); }
+.count-screen[data-free] [data-fl="coin-50"] { grid-column: var(--fl-coin-50-c); grid-row: var(--fl-coin-50-r); }
+.count-screen[data-free] [data-fl="coin-100"] { grid-column: var(--fl-coin-100-c); grid-row: var(--fl-coin-100-r); }
+.count-screen[data-free] [data-fl="coin-200"] { grid-column: var(--fl-coin-200-c); grid-row: var(--fl-coin-200-r); }
+.count-screen[data-free] [data-fl="all"] { grid-column: var(--fl-all-c); grid-row: var(--fl-all-r); }
+.count-screen[data-free] [data-fl="water"] { grid-column: var(--fl-water-c); grid-row: var(--fl-water-r); }
+.count-screen[data-free] [data-fl="receipt"] { grid-column: var(--fl-receipt-c); grid-row: var(--fl-receipt-r); }
 
 .count-screen[data-arranging] :is(.counter-button, .kasse button) { pointer-events: none; }
-.count-screen[data-arranging] :is(.count-grid, .kasse-coins, .kasse-drinks, .kasse-receipt) { outline: 2px dashed color-mix(in oklab, var(--petrol) 55%, transparent); outline-offset: 3px; border-radius: 14px; }
-
-.layout-handle { position: absolute; z-index: 20; display: grid; place-items: center; touch-action: none; cursor: row-resize; outline: none; }
-.layout-handle[data-axis="x"] { cursor: col-resize; }
-.layout-handle > span { border-radius: 999px; background: var(--petrol); box-shadow: 0 0 0 3px var(--panel), 0 4px 12px -4px rgba(0, 0, 0, 0.5); transition: transform 0.2s var(--ease-spring); }
-.layout-handle[data-dragging] > span, .layout-handle:focus-visible > span { transform: scale(1.25); background: var(--ink); }
-.layout-handle[data-axis="y"] { left: 0; right: 0; height: 32px; }
-.layout-handle[data-axis="y"] > span { width: 72px; height: 9px; }
-.layout-handle[data-axis="x"] { top: 0; bottom: 0; width: 32px; }
-.layout-handle[data-axis="x"] > span { width: 9px; height: 72px; }
-/* Between the key column and the receipt (half the 10px gap away from the keys). */
-.layout-handle-keys { right: -5px; transform: translateX(50%); }
-.kasse[data-receipt-left] .layout-handle-keys { right: auto; left: -5px; transform: translateX(-50%); }
-/* Between coins and drinks (half the 8px gap). */
-.layout-handle-coins { bottom: -4px; transform: translateY(50%); }
-.kasse[data-drinks-top] .layout-handle-coins { bottom: auto; top: -4px; transform: translateY(-50%); }
-/* Between the visit buttons and the till: a zero-height row in the page flow. */
-.layout-handle.layout-handle-split { position: relative; flex: none; height: 0; left: auto; right: auto; }
-.layout-handle.layout-handle-split::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; height: 32px; }
-.layout-handle.layout-handle-split > span { position: absolute; left: 50%; top: 0; translate: -50% -50%; }
+.fl-box {
+  position: relative; z-index: 40; min-width: 0; min-height: 0;
+  border-radius: 14px; outline: 2px dashed var(--ink); outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px color-mix(in oklab, var(--panel) 70%, transparent);
+  background: color-mix(in oklab, var(--panel) 18%, transparent);
+  cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.fl-box[data-active] { cursor: grabbing; z-index: 45; background: color-mix(in oklab, var(--panel) 40%, transparent); outline-style: solid; }
+.fl-box:focus-visible { outline: 3px solid var(--petrol); }
+.fl-box[data-overlap] { outline-color: #e5484d; background: color-mix(in oklab, #e5484d 16%, transparent); }
+.fl-box[data-overlap] .fl-label, .fl-box[data-overlap] .fl-resize { background: #e5484d; color: #ffffff; }
+.fl-label { position: absolute; top: 6px; left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--ink); color: var(--panel); font-size: 11px; font-weight: 700; pointer-events: none; }
+.fl-resize {
+  position: absolute; right: 0; bottom: 0; width: 30px; height: 30px; border-radius: 12px 0 12px 0;
+  background: var(--ink); cursor: nwse-resize; touch-action: none;
+  -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%);
+}
 
 .layout-toolbar {
-  position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 60; transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px;
+  /* Over the header, which is not part of the arrangement, so no key is hidden while arranging. */
+  position: fixed; left: 50%; top: calc(4px + env(safe-area-inset-top)); z-index: 60; transform: translateX(-50%);
+  display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 6px;
   width: max-content; max-width: calc(100vw - 24px); padding: 8px; border-radius: 16px;
   background: var(--panel); box-shadow: 0 0 0 1px var(--hairline), 0 16px 40px -14px rgba(0, 0, 0, 0.5);
 }
-.layout-toolbar-hint { flex-basis: 100%; text-align: center; font-size: 12px; color: var(--ink-3); }
-.layout-toolbar button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); box-shadow: var(--shadow-cap); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.layout-toolbar-hint { max-width: 46ch; padding: 0 6px; font-size: 12px; line-height: 1.3; color: var(--ink-3); }
+.layout-toolbar button { flex-shrink: 0; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); box-shadow: var(--shadow-cap); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .layout-toolbar button.layout-toolbar-done { background: var(--petrol); color: #ffffff; }

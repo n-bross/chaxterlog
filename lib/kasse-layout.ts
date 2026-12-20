@@ -1,54 +1,107 @@
 /**
- * Per-device arrangement of the count screen with the Getränkekasse: which part sits where
- * and how much room each one gets. Stored in localStorage; nothing here touches the server.
+ * Free arrangement of the count screen with the Getränkekasse: every key and the receipt
+ * get their own cell range on a COLS × ROWS grid. Saved per device and per screen size
+ * (rounded to 50 px), so a tablet in portrait and in landscape each keep their own layout.
  */
-export type KasseLayout = {
-  /** Share of the height for the U15/Ü15 buttons in percent; 0 = automatic (screen-size rules). */
-  split: number;
-  /** Width of the key column (coins and drinks) in percent of the till. */
-  keys: number;
-  /** Height of the coin keys in percent of the key column; the drinks get the rest. */
-  coins: number;
-  kasseTop: boolean;
-  receiptLeft: boolean;
-  drinksTop: boolean;
+export const COLS = 24;
+export const ROWS = 24;
+export const ITEMS = ["u15", "o15", "coin-5", "coin-10", "coin-20", "coin-50", "coin-100", "coin-200", "all", "water", "receipt"] as const;
+export type ItemKey = (typeof ITEMS)[number];
+export type Box = { x: number; y: number; w: number; h: number };
+export type FreeLayout = Record<ItemKey, Box>;
+
+export const ITEM_LABELS: Record<ItemKey, string> = {
+  u15: "U15", o15: "Ü15", "coin-5": "5 ct", "coin-10": "10 ct", "coin-20": "20 ct", "coin-50": "50 ct", "coin-100": "1 €", "coin-200": "2 €",
+  all: "Getränk", water: "Wasser", receipt: "Bon",
 };
 
-export const DEFAULT_LAYOUT: KasseLayout = { split: 0, keys: 55, coins: 62, kasseTop: false, receiptLeft: false, drinksTop: false };
-export const LIMITS = { split: [15, 60], keys: [30, 75], coins: [25, 80] } as const;
-
-export const KASSE_LAYOUT_KEY = "chaxterlog-setting:kasse-layout";
+export const KASSE_LAYOUTS_KEY = "chaxterlog-setting:kasse-layouts";
 export const KASSE_LAYOUT_EVENT = "chaxterlog:kasse-layout";
 /** Set by the account page so the count screen opens straight into arranging. */
 export const KASSE_ARRANGE_FLAG = "chaxterlog:kasse-arrange";
 export const KASSE_ARRANGE_EVENT = "chaxterlog:kasse-arrange";
 
-const clamp = (value: number, [min, max]: readonly [number, number]) => Math.round(Math.min(max, Math.max(min, value)));
+const int = (value: number, min: number, max: number) => Math.round(Math.min(max, Math.max(min, value)));
 
-/** Brings any stored or dragged value back into range; unknown input falls back to the defaults. */
-export function cleanLayout(raw: unknown): KasseLayout {
-  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const number = (key: "split" | "keys" | "coins") => {
-    const value = input[key];
-    if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_LAYOUT[key];
-    if (key === "split" && value === 0) return 0;
-    return clamp(value, LIMITS[key]);
-  };
-  const flag = (key: "kasseTop" | "receiptLeft" | "drinksTop") => input[key] === true;
-  return { split: number("split"), keys: number("keys"), coins: number("coins"), kasseTop: flag("kasseTop"), receiptLeft: flag("receiptLeft"), drinksTop: flag("drinksTop") };
+/** "1280x800" for the screen size, rounded so small browser-bar changes keep the same layout. */
+export function sizeKey(width: number, height: number) {
+  return `${Math.round(width / 50) * 50}x${Math.round(height / 50) * 50}`;
 }
 
-export function readLayout(storage: Pick<Storage, "getItem">): KasseLayout {
+/** Keeps a box on the grid: at least one cell, never past the edges. */
+export function clampBox({ x, y, w, h }: Box): Box {
+  const cw = int(w, 1, COLS);
+  const ch = int(h, 1, ROWS);
+  return { x: int(x, 0, COLS - cw), y: int(y, 0, ROWS - ch), w: cw, h: ch };
+}
+
+export function moveBox(box: Box, dx: number, dy: number): Box {
+  return clampBox({ ...box, x: box.x + dx, y: box.y + dy });
+}
+
+export function resizeBox(box: Box, dw: number, dh: number): Box {
+  return clampBox({ ...box, w: Math.min(box.w + dw, COLS - box.x), h: Math.min(box.h + dh, ROWS - box.y) });
+}
+
+function cleanBox(raw: unknown): Box | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { x, y, w, h } = raw as Record<string, unknown>;
+  if (![x, y, w, h].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return clampBox({ x: x as number, y: y as number, w: w as number, h: h as number });
+}
+
+/** A stored layout is used only if every item has a valid box. */
+export function cleanLayout(raw: unknown): FreeLayout | null {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {} as FreeLayout;
+  for (const item of ITEMS) {
+    const box = cleanBox((raw as Record<string, unknown>)[item]);
+    if (!box) return null;
+    out[item] = box;
+  }
+  return out;
+}
+
+export function readLayouts(storage: Pick<Storage, "getItem">): Record<string, FreeLayout> {
   try {
-    const text = storage.getItem(KASSE_LAYOUT_KEY);
-    return text ? cleanLayout(JSON.parse(text)) : DEFAULT_LAYOUT;
+    const parsed: unknown = JSON.parse(storage.getItem(KASSE_LAYOUTS_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, FreeLayout> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      const layout = cleanLayout(value);
+      if (/^\d+x\d+$/.test(key) && layout) out[key] = layout;
+    }
+    return out;
   } catch {
-    return DEFAULT_LAYOUT;
+    return {};
   }
 }
 
-/** Percent of `size` that `offset` covers, kept inside the limits. */
-export function percentAt(offset: number, size: number, limits: readonly [number, number]) {
-  if (!(size > 0)) return limits[0];
-  return clamp((offset / size) * 100, limits);
+/** Items whose boxes cover a shared cell (one would hide the other). */
+export function overlapping(layout: FreeLayout): Set<ItemKey> {
+  const out = new Set<ItemKey>();
+  ITEMS.forEach((a, i) => ITEMS.slice(i + 1).forEach((b) => {
+    const p = layout[a];
+    const q = layout[b];
+    if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) { out.add(a); out.add(b); }
+  }));
+  return out;
+}
+
+export type Canvas = { left: number; top: number; width: number; height: number; gap: number };
+
+/** Grid step in px: one cell plus one gap. */
+export function pitch(canvas: Canvas) {
+  return { x: (canvas.width + canvas.gap) / COLS, y: (canvas.height + canvas.gap) / ROWS };
+}
+
+/** Snaps an element's on-screen rectangle to the grid, to start from the current automatic layout. */
+export function boxFromRect(rect: { left: number; top: number; width: number; height: number }, canvas: Canvas): Box {
+  const step = pitch(canvas);
+  // Both edges snap to grid lines, so neighbours that touch now still touch afterwards.
+  const x = Math.round((rect.left - canvas.left) / step.x);
+  const y = Math.round((rect.top - canvas.top) / step.y);
+  const right = Math.round((rect.left + rect.width - canvas.left + canvas.gap) / step.x);
+  const bottom = Math.round((rect.top + rect.height - canvas.top + canvas.gap) / step.y);
+  return clampBox({ x, y, w: Math.max(1, right - x), h: Math.max(1, bottom - y) });
 }

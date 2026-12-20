@@ -9,8 +9,6 @@ import { dayKey } from "@/lib/tracking";
 import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, GIVEN_KEYS, KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, MAX_DRINKS, MAX_EXTRA, MAX_GIVEN, extraTotal, parseEuro, PFAND, readGivenEnabled, split, type Cart, type Drink } from "@/lib/kasse";
 import type { FunctionReturnType } from "convex/server";
 import { Modal } from "./interior/modal";
-import { LayoutHandle, saveLayout, useKasseArranging, useKasseLayout } from "./kasse-layout";
-import { DEFAULT_LAYOUT, LIMITS, percentAt } from "@/lib/kasse-layout";
 
 /** How long the Buchen key offers to take the last booking back. Any new tap ends it sooner. */
 const UNDO_MS = 4_000;
@@ -36,20 +34,6 @@ export default function KassePanel() {
   const [taps, setTaps] = useState<Tap[]>([]);
   const [flashKey, setFlashKey] = useState<string | null>(null);
   const tapId = useRef(0);
-  const layout = useKasseLayout();
-  const arranging = useKasseArranging();
-  const kasseRef = useRef<HTMLElement>(null);
-  const keysRef = useRef<HTMLDivElement>(null);
-  function keysAt(x: number) {
-    const box = kasseRef.current?.getBoundingClientRect();
-    if (!box) return;
-    saveLayout({ keys: percentAt(layout.receiptLeft ? box.right - x : x - box.left, box.width, LIMITS.keys) });
-  }
-  function coinsAt(y: number) {
-    const box = keysRef.current?.getBoundingClientRect();
-    if (!box) return;
-    saveLayout({ coins: percentAt(layout.drinksTop ? box.bottom - y : y - box.top, box.height, LIMITS.coins) });
-  }
   function tap(event: React.MouseEvent<HTMLButtonElement>, key: string, label: string) {
     const rect = event.currentTarget.getBoundingClientRect();
     // Keyboard clicks carry no position: start from the middle.
@@ -168,23 +152,12 @@ export default function KassePanel() {
   const drinkKeys = Object.keys(DRINKS) as Drink[];
 
   return (
-    <section className="kasse" aria-label="Getränkekasse" ref={kasseRef}
-      data-receipt-left={layout.receiptLeft || undefined} data-drinks-top={layout.drinksTop || undefined}
-      data-keys={layout.keys !== DEFAULT_LAYOUT.keys || undefined} data-coins={layout.coins !== DEFAULT_LAYOUT.coins || undefined}
-      style={{ "--keys": `${layout.keys}%`, "--coins": `${layout.coins}%` } as React.CSSProperties}>
+    <section className="kasse" aria-label="Getränkekasse">
       {/* Left: coin amounts for the till on top, the two drink keys below. */}
-      <div className="kasse-keys" ref={keysRef}>
-      {arranging && (
-        <LayoutHandle axis="x" className="layout-handle-keys" label="Breite der Tasten" value={layout.keys}
-          onMove={({ x }) => keysAt(x)} onNudge={(delta) => saveLayout({ keys: layout.keys + (layout.receiptLeft ? -delta : delta) })} />
-      )}
+      <div className="kasse-keys">
       <div className="kasse-coins" role="group" aria-label="Betrag in die Kasse">
-        {arranging && (
-          <LayoutHandle axis="y" className="layout-handle-coins" label="Höhe der Münztasten" value={layout.coins}
-            onMove={({ y }) => coinsAt(y)} onNudge={(delta) => saveLayout({ coins: layout.coins + (layout.drinksTop ? -delta : delta) })} />
-        )}
         {COINS.map((coin) => (
-          <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} data-flash={flashKey === `coin-${coin}`}
+          <button key={coin} type="button" className="kasse-coin" data-fl={`coin-${coin}`} data-big={coin >= 100} data-flash={flashKey === `coin-${coin}`}
             onClick={(event) => { tap(event, `coin-${coin}`, `+${coinLabel(coin)}`); addExtra(coin); }} aria-label={`${coinLabel(coin)} in den Bon`}>
             {tapEffects(`coin-${coin}`)}
             <span>{coinLabel(coin)}</span>
@@ -193,7 +166,7 @@ export default function KassePanel() {
       </div>
       <div className="kasse-drinks">
         {drinkKeys.map((drink) => (
-          <button key={drink} type="button" className="kasse-drink" data-drink={drink} data-flash={flashKey === drink}
+          <button key={drink} type="button" className="kasse-drink" data-fl={drink} data-drink={drink} data-flash={flashKey === drink}
             onClick={(event) => { tap(event, drink, "+1"); addDrink(drink, 1); }}
             aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(pfandEach)} Pfand. Im Bon: ${cart[drink]}`}>
             {tapEffects(drink)}
@@ -205,7 +178,7 @@ export default function KassePanel() {
       </div>
 
       {/* Right: the receipt, the total, and the key that books it. */}
-      <div className="kasse-receipt">
+      <div className="kasse-receipt" data-fl="receipt">
         <div className="kasse-receipt-head">
           <button type="button" className="kasse-log-button" onClick={() => { setConfirmDelete(null); setShowLog(true); }}>
             Buchungen{today ? ` · ${today.bookings.length}` : ""}
