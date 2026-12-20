@@ -88,5 +88,15 @@ describe("Getränkekasse", () => {
     await staff.mutation(api.kasse.remove, { id: first });
     const rows = await staff.query(api.kasse.range, { from: dayKey(), to: dayKey() });
     expect(rows).toEqual([{ day: dayKey(), kasse: 100, pfand: 50, drinks: 2, bookings: 1, counted: 4250, float: 4000, difference: 150 }]);
+
+    // The 1,50 € surplus goes into the Pfandkasse; then the count matches, and it can be taken back.
+    await staff.mutation(api.kasse.balance, {});
+    day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ toPfand: 150, difference: 0 });
+    expect(day.pfand).toBe(200);
+    await staff.mutation(api.kasse.balance, { undo: true });
+    day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ toPfand: 0, difference: 150 });
+    expect(day.pfand).toBe(50);
   });
 });

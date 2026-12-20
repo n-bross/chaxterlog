@@ -112,8 +112,9 @@ export function parseEuro(input: string): number | null {
 }
 
 /** Evening count: what is in the till minus the change money, compared with what was booked. */
-export function closingDifference(counted: number, float: number, booked: number) {
-  const takings = counted - float;
+/** `toPfand`: money moved from the Kasse into the Pfandkasse to settle the count (negative: taken out of it). */
+export function closingDifference(counted: number, float: number, booked: number, toPfand = 0) {
+  const takings = counted - float - toPfand;
   return { takings, difference: takings - booked };
 }
 

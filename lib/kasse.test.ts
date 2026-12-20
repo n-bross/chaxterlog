@@ -52,6 +52,8 @@ test("custom Pfand, euro input and the evening count", async () => {
   // 50 € change money, 37,50 € booked: 87,50 € in the till is exact, 85 € is 2,50 € short.
   assert.deepEqual(closingDifference(8750, 5000, 3750), { takings: 3750, difference: 0 });
   assert.deepEqual(closingDifference(8500, 5000, 3750), { takings: 3500, difference: -250 });
+  // 2,50 € surplus moved into the Pfandkasse settles the count.
+  assert.deepEqual(closingDifference(9000, 5000, 3750, 250), { takings: 3750, difference: 0 });
   assert.equal(validSettings({ pfand: 50, float: 5000 }), true);
   assert.equal(validSettings({ pfand: 501, float: 5000 }), false);
   assert.equal(validSettings({ pfand: 50, float: -1 }), false);

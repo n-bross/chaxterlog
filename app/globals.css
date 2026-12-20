@@ -2301,6 +2301,11 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   .count-screen[data-kasse] .count-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
 }
 /* Portrait: the visit buttons give the till more room. */
+/* Landscape and wide: the till takes the larger share instead of the visit buttons. */
+@media (orientation: landscape) {
+  .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: clamp(110px, 18dvh, 200px); max-height: 32dvh; }
+  .count-screen[data-kasse] .kasse { flex: 1 0 auto; }
+}
 @media (orientation: portrait) {
   .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: 150px; max-height: 30dvh; }
   .count-screen[data-kasse] .kasse { flex: 1 0 auto; max-height: 64dvh; }
@@ -2397,9 +2402,10 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 }
 .kasse-book svg { width: 22px; height: 22px; flex-shrink: 0; }
 .kasse-book[data-undo="true"] { position: relative; isolation: isolate; overflow: hidden; }
-/* The undo timer: a light grey veil over the petrol key that shrinks until undo is no longer possible. */
-.kasse-undo-timer { position: absolute; inset: 0; z-index: -1; background: rgba(225, 230, 233, 0.34); transform-origin: left center; animation: kasse-undo-run linear forwards; }
-@keyframes kasse-undo-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* The undo timer: a light veil grows over the petrol key. Fully grown it looks exactly like
+   the dimmed key (petrol at 45 % over the well), so the switch back to "Auswählen" does not jump. */
+.kasse-undo-timer { position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--well) 55%, transparent); transform-origin: left center; animation: kasse-undo-run linear forwards; }
+@keyframes kasse-undo-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .kasse-undo-timer { animation-timing-function: steps(8, end); } }
 .kasse-book:disabled { opacity: 0.45; }
 .kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book, .kasse-line-minus, .kasse-clear, .kasse-stepper button, .kasse-given-pad button, .kasse-given-toggle):not(:disabled):active { transform: translateY(1px) scale(0.96); transition-duration: 0.08s; transition-timing-function: ease-out; }
@@ -2478,6 +2484,12 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-closing-form input { font-size: 18px; font-variant-numeric: tabular-nums; }
 .kasse-closing-saved { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .kasse-closing-saved strong { font-size: 16px; }
+.kasse-closing-fix { display: flex; flex-direction: column; gap: 8px; }
+.kasse-closing-fix p { margin: 0; font-size: 13px; }
+.kasse-closing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.kasse-closing-actions button { flex: 1 1 160px; }
+.kasse-closing-moved { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.kasse-closing-undo { padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--petrol); font: inherit; font-weight: 600; cursor: pointer; }
 .kasse-closing-preview { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); font-variant-numeric: tabular-nums; }
 .kasse-closing-preview > div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .kasse-closing-preview dt { color: var(--ink-3); }

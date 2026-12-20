@@ -276,7 +276,7 @@ export default function KassePanel() {
             </ul>
           )}
           {today?.truncated && <p className="muted">Es werden nur die letzten 500 Buchungen angezeigt; die Summen oben gelten für den ganzen Tag.</p>}
-          {today && <KasseClosing today={today} />}
+          {today && <KasseClosing today={today} onAddBooking={() => setShowLog(false)} />}
           {error && <p role="alert" className="error-message">{error}</p>}
         </div>
       </Modal>
@@ -287,7 +287,7 @@ export default function KassePanel() {
 type Today = FunctionReturnType<typeof api.kasse.day>;
 
 /** Evening count: what is in the till, minus the change money, against the day's bookings. */
-function KasseClosing({ today }: { today: Today }) {
+function KasseClosing({ today, onAddBooking }: { today: Today; onAddBooking: () => void }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -297,6 +297,19 @@ function KasseClosing({ today }: { today: Today }) {
   const saved = today.closing;
   const tone = (difference: number) => (difference === 0 ? "exact" : difference > 0 ? "over" : "short");
   const diffText = (difference: number) => (difference === 0 ? "Stimmt genau" : `${difference > 0 ? "Zu viel" : "Fehlt"}: ${euro(Math.abs(difference))}`);
+
+  async function balance(undo: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await convex.mutation(api.kasse.balance, { undo });
+      setMessage(undo ? "Ausgleich zurückgenommen." : "Mit der Pfandkasse ausgeglichen.");
+    } catch (err) {
+      setMessage(errorMessage(err, "Ausgleich konnte nicht gespeichert werden."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -321,9 +334,30 @@ function KasseClosing({ today }: { today: Today }) {
       {saved && (
         <div className="kasse-closing-saved" data-tone={tone(saved.difference)}>
           <strong>{diffText(saved.difference)}</strong>
-          <span>Gezählt {euro(saved.counted)} − {euro(saved.float)} Wechselgeld = {euro(saved.counted - saved.float)} · gebucht {euro(today.kasse)}</span>
+          <span>Gezählt {euro(saved.counted)} − {euro(saved.float)} Wechselgeld{saved.toPfand !== 0 && <> {saved.toPfand > 0 ? "−" : "+"} {euro(Math.abs(saved.toPfand))} Ausgleich</>} = {euro(saved.counted - saved.float - saved.toPfand)} · gebucht {euro(today.kasse)}</span>
           <span className="muted">{new Date(saved.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} · {saved.username}</span>
         </div>
+      )}
+      {saved && saved.difference !== 0 && (
+        <div className="kasse-closing-fix">
+          <p className="muted">
+            {saved.difference > 0
+              ? "Mehr Geld als gebucht? Vergessene Buchungen einfach jetzt nachtragen, oder den Rest in die Pfandkasse legen."
+              : "Weniger Geld als gebucht? Falsche Buchungen oben löschen, oder den Rest aus der Pfandkasse nehmen."}
+          </p>
+          <div className="kasse-closing-actions">
+            {saved.difference > 0 && <button type="button" className="secondary-button" onClick={onAddBooking} disabled={busy}>Buchung nachtragen</button>}
+            <button type="button" className="secondary-button" onClick={() => void balance(false)} disabled={busy}>
+              {saved.difference > 0 ? `${euro(saved.difference)} in die Pfandkasse` : `${euro(-saved.difference)} aus der Pfandkasse`}
+            </button>
+          </div>
+        </div>
+      )}
+      {saved && saved.toPfand !== 0 && (
+        <p className="kasse-closing-moved">
+          <span>{saved.toPfand > 0 ? `${euro(saved.toPfand)} in die Pfandkasse gelegt` : `${euro(-saved.toPfand)} aus der Pfandkasse genommen`}</span>
+          <button type="button" className="kasse-closing-undo" onClick={() => void balance(true)} disabled={busy}>Zurücknehmen</button>
+        </p>
       )}
       <form onSubmit={save} className="kasse-closing-form">
         <label>
