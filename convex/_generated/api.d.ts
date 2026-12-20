@@ -16,6 +16,7 @@ import type * as devices from "../devices.js";
 import type * as events from "../events.js";
 import type * as exports from "../exports.js";
 import type * as http from "../http.js";
+import type * as kasse from "../kasse.js";
 import type * as meals from "../meals.js";
 import type * as priceWatch from "../priceWatch.js";
 import type * as qrLogin from "../qrLogin.js";
@@ -39,6 +40,7 @@ declare const fullApi: ApiFromModules<{
   events: typeof events;
   exports: typeof exports;
   http: typeof http;
+  kasse: typeof kasse;
   meals: typeof meals;
   priceWatch: typeof priceWatch;
   qrLogin: typeof qrLogin;

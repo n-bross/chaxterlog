@@ -18,6 +18,7 @@ import { readRecords } from "@/lib/sync-state";
 import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
 import LegalLinks from "./legal-links";
+import { KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readKasseVisible } from "@/lib/kasse";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
   const { data: session } = authClient.useSession();
@@ -27,6 +28,18 @@ export default function Account({ user }: { user: { username: string; role: stri
   const [newPassword, setNewPassword] = useState("");
   // null: not read yet or storage unavailable, never reported as "all transferred".
   const [localClicks, setLocalClicks] = useState<number | null>(null);
+  const [kasseVisible, setKasseVisible] = useState(false);
+
+  function toggleKasse(visible: boolean) {
+    try {
+      if (visible) localStorage.setItem(KASSE_VISIBLE_KEY, "1");
+      else localStorage.removeItem(KASSE_VISIBLE_KEY);
+      setKasseVisible(visible);
+      window.dispatchEvent(new Event(KASSE_SETTING_EVENT));
+    } catch {
+      setMessage("Einstellung konnte nicht gespeichert werden. Browserspeicher nicht verfügbar.");
+    }
+  }
 
   // Support / Diagnostic state
   const [supportNotes, setSupportNotes] = useState("");
@@ -45,6 +58,7 @@ export default function Account({ user }: { user: { username: string; role: stri
       setMessage("Browserspeicher nicht verfügbar.");
     }
     countLocalClicks();
+    setKasseVisible(readKasseVisible(window.localStorage));
     // Other tabs change the queue too.
     const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) countLocalClicks(); };
     window.addEventListener("storage", storage);
@@ -174,6 +188,17 @@ export default function Account({ user }: { user: { username: string; role: stri
         </span>
         <span aria-hidden="true">→</span>
       </Link>
+
+      <section className="setting-row" aria-label="Getränkekasse">
+        <div className="setting-row-text">
+          <strong>Getränkekasse anzeigen</strong>
+          <small>Unter den U15/Ü15-Knöpfen: Getränke, Pfand, Rückgeld und Buchungen. Gilt nur für dieses Gerät.</small>
+        </div>
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={kasseVisible} onChange={(event) => toggleKasse(event.target.checked)} aria-label="Getränkekasse auf der Zählseite anzeigen" />
+          <span aria-hidden="true" />
+        </label>
+      </section>
 
       <AccordionSection title="Gerätename ändern" description="Name dieses Browsers in der Statistik festlegen" meta="Gerät">
         {device && (

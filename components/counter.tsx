@@ -21,6 +21,8 @@ import { LOCAL_CHANGE } from "@/lib/sync";
 import { useVisitSync } from "@/lib/use-visit-sync";
 import { createId, getDevice } from "@/lib/device";
 import SyncStatus from "@/components/sync-status";
+import KassePanel from "@/components/kasse-panel";
+import { KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readKasseVisible } from "@/lib/kasse";
 import type { ChaxterEvent } from "@/lib/events";
 
 const BACKFILL_IDLE_MS = 5 * 60_000;
@@ -55,6 +57,16 @@ export default function Counter({ user }: { user: { id: string; username: string
   const [lastEvent, setLastEvent] = useState<TrackEvent | null>(null);
   const [latestByGroup, setLatestByGroup] = useState<Record<AgeGroup, TrackEvent | null>>({ u15: null, o15: null });
   const [feedback, setFeedback] = useState("");
+  // Device setting from the account page: the Getränkekasse below the counting buttons.
+  const [kasseVisible, setKasseVisible] = useState(false);
+  useEffect(() => {
+    const read = () => setKasseVisible(readKasseVisible(localStorage));
+    read();
+    const onStorage = (event: StorageEvent) => { if (event.key === null || event.key === KASSE_VISIBLE_KEY) read(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(KASSE_SETTING_EVENT, read);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_SETTING_EVENT, read); };
+  }, []);
   const timers = useRef<Partial<Record<AgeGroup, ReturnType<typeof setTimeout>>>>({});
   const holdTimers = useRef<Record<AgeGroup, ReturnType<typeof setTimeout> | null>>({ u15: null, o15: null });
   const isLongPressRef = useRef<Record<AgeGroup, boolean>>({ u15: false, o15: false });
@@ -327,7 +339,7 @@ export default function Counter({ user }: { user: { id: string; username: string
   };
 
   return (
-    <main className="count-screen">
+    <main className="count-screen" data-kasse={kasseVisible || undefined}>
       <header className="count-header">
         <div className="count-header-left">
           <ChaxterLogo className="header-brand" />
@@ -482,6 +494,7 @@ export default function Counter({ user }: { user: { id: string; username: string
           <span>Undo</span>
         </button>
       </div>
+      {kasseVisible && <KassePanel />}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{feedback}</div>
       {syncStatus.state === "conflict" && <div role="alert" className="error-message">{syncStatus.message} <Link className="underline" href="/login">Anmelden</Link></div>}
       {storageError && <div role="alert" className="error-message">{storageError} <button className="underline" onClick={refresh}>Erneut prüfen</button></div>}

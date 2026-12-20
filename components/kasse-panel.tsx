@@ -1,0 +1,200 @@
+"use client";
+import { useConvexAuth, useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/convex/_generated/api";
+import { convex } from "@/lib/convex-client";
+import { createId } from "@/lib/device";
+import { errorMessage } from "@/lib/errors";
+import { dayKey } from "@/lib/tracking";
+import { changeFor, coinLabel, coinList, COINS, DRINKS, euro, MAX_DRINKS, MAX_GIVEN, PFAND, split, type Cart, type Drink } from "@/lib/kasse";
+import { Modal } from "./interior/modal";
+
+/** How long the Buchen key offers to take the last booking back. Any new tap ends it sooner. */
+const UNDO_MS = 2 * 60_000;
+const EMPTY: Cart = { all: 0, water: 0, given: 0 };
+
+type Booked = { id: string; total: number; at: number };
+
+export default function KassePanel() {
+  const { isAuthenticated } = useConvexAuth();
+  const [day, setDay] = useState(() => dayKey());
+  const [cart, setCart] = useState<Cart>(EMPTY);
+  const [booked, setBooked] = useState<Booked | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The list and the day totals follow the calendar day the bookings are written to.
+  useEffect(() => {
+    const timer = setInterval(() => setDay(dayKey()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
+
+  const today = useQuery(api.kasse.day, isAuthenticated ? { day } : "skip");
+  const { total, kasse, pfand } = split(cart);
+  const change = changeFor(total, cart.given);
+  const hasDrinks = cart.all + cart.water > 0;
+
+  function endUndo() {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+    setBooked(null);
+  }
+
+  function edit(next: (cart: Cart) => Cart) {
+    endUndo();
+    setError(null);
+    setCart(next);
+  }
+
+  const addDrink = (drink: Drink, step: 1 | -1) => edit((c) => ({ ...c, [drink]: Math.min(MAX_DRINKS, Math.max(0, c[drink] + step)) }));
+  const addCoin = (cents: number) => edit((c) => ({ ...c, given: Math.min(MAX_GIVEN, c.given + cents) }));
+
+  async function book() {
+    if (!hasDrinks) return;
+    const sale = cart;
+    const id = createId();
+    const amount = split(sale).total;
+    // The till clears at once so the next customer can start; a failed send brings the receipt back.
+    setCart(EMPTY);
+    setError(null);
+    setBooked({ id, total: amount, at: Date.now() });
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setBooked(null), UNDO_MS);
+    setStatus(`Gebucht: ${euro(amount)}.`);
+    try {
+      await convex.mutation(api.kasse.book, { id, all: sale.all, water: sale.water, ...(sale.given ? { given: sale.given } : {}) });
+    } catch (err) {
+      setBooked((current) => (current?.id === id ? null : current));
+      setCart((current) => (current.all + current.water + current.given ? current : sale));
+      setError(errorMessage(err, "Buchung nicht gespeichert. Bitte erneut buchen."));
+    }
+  }
+
+  async function remove(id: string, label: string) {
+    setError(null);
+    try {
+      await convex.mutation(api.kasse.remove, { id });
+      setStatus(label);
+    } catch (err) {
+      setError(errorMessage(err, "Buchung konnte nicht gelöscht werden."));
+    }
+  }
+
+  function undo() {
+    if (!booked) return;
+    const { id, total: amount } = booked;
+    endUndo();
+    void remove(id, `Buchung über ${euro(amount)} rückgängig gemacht.`);
+  }
+
+  const changeText =
+    change.kind === "none" ? "Gegeben: –" :
+    change.kind === "missing" ? `Fehlt ${euro(change.cents)}` :
+    change.kind === "exact" ? "Passend" :
+    `Zurück ${euro(change.cents)}`;
+
+  return (
+    <section className="kasse" aria-label="Getränkekasse">
+      <div className="kasse-summary">
+        <div className="kasse-total">
+          <span className="meta">Gesamt</span>
+          <strong>{euro(total)}</strong>
+          <span className="kasse-split">Kasse {euro(kasse)} · Pfand {euro(pfand)}</span>
+        </div>
+        <div className="kasse-change" data-state={change.kind}>
+          <span className="kasse-given">{cart.given ? `Gegeben ${euro(cart.given)}` : "Betrag optional"}</span>
+          <strong>{changeText}</strong>
+          {change.kind === "change" && <span className="kasse-coins-back">{coinList(change.coins)}</span>}
+        </div>
+        <button type="button" className="kasse-clear" onClick={() => edit(() => EMPTY)} disabled={!hasDrinks && !cart.given} aria-label="Bon leeren" title="Bon leeren">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+
+      <div className="kasse-drinks">
+        {(Object.keys(DRINKS) as Drink[]).map((drink) => (
+          <div key={drink} className="kasse-drink" data-drink={drink}>
+            <button type="button" className="kasse-drink-add" onClick={() => addDrink(drink, 1)}
+              aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(PFAND)} Pfand. Im Bon: ${cart[drink]}`}>
+              <span className="kasse-drink-name">{DRINKS[drink].label}</span>
+              <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + Pfand</span>
+              {cart[drink] > 0 && <span className="kasse-drink-count" aria-hidden="true">{cart[drink]}×</span>}
+            </button>
+            <button type="button" className="kasse-drink-minus" onClick={() => addDrink(drink, -1)} disabled={!cart[drink]} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
+          </div>
+        ))}
+      </div>
+
+      <div className="kasse-coins" role="group" aria-label="Gegebenes Geld">
+        {COINS.map((coin) => (
+          <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>
+            {coinLabel(coin)}
+          </button>
+        ))}
+      </div>
+
+      <div className="kasse-actions">
+        <button type="button" className="kasse-log-button" onClick={() => { setConfirmDelete(null); setShowLog(true); }}>
+          Buchungen{today ? ` · ${today.bookings.length}` : ""}
+        </button>
+        {booked && !hasDrinks ? (
+          <button type="button" className="kasse-book" data-undo="true" onClick={undo} aria-label={`Buchung über ${euro(booked.total)} rückgängig machen`}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" /></svg>
+            Rückgängig · {euro(booked.total)}
+          </button>
+        ) : (
+          <button type="button" className="kasse-book" onClick={book} disabled={!hasDrinks}>
+            {hasDrinks ? `Buchen · ${euro(total)}` : "Getränk wählen"}
+          </button>
+        )}
+      </div>
+
+      {error && <p role="alert" className="kasse-error">{error}</p>}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{status}</div>
+
+      <Modal open={showLog} onClose={() => setShowLog(false)} title="Buchungen heute" maxWidth={520} className="interior-modal">
+        <div className="kasse-log">
+          <div className="kasse-day-totals">
+            <div><span className="meta">In die Kasse</span><strong>{today ? euro(today.kasse) : "–"}</strong></div>
+            <div><span className="meta">In die Pfandkasse</span><strong>{today ? euro(today.pfand) : "–"}</strong></div>
+            <div><span className="meta">Getränke</span><strong>{today ? today.drinks : "–"}</strong></div>
+          </div>
+          {today === undefined ? <p className="muted">Lädt …</p> : today.bookings.length === 0 ? <p className="muted">Heute noch keine Buchungen.</p> : (
+            <ul className="kasse-log-list">
+              {today.bookings.map((row) => {
+                const items = [row.all ? `${row.all}× Alle` : "", row.water ? `${row.water}× Wasser` : ""].filter(Boolean).join(", ");
+                const time = new Date(row.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+                const confirming = confirmDelete === row.id;
+                return (
+                  <li key={row.id}>
+                    <div className="kasse-log-text">
+                      <strong>{items}</strong>
+                      <span className="muted">{time} · {row.username} · Kasse {euro(row.kasse)} · Pfand {euro(row.pfand)}</span>
+                    </div>
+                    <span className="kasse-log-sum">{euro(row.kasse + row.pfand)}</span>
+                    <button type="button" className={confirming ? "danger-button kasse-log-delete" : "secondary-button kasse-log-delete"}
+                      onClick={() => {
+                        if (!confirming) { setConfirmDelete(row.id); return; }
+                        setConfirmDelete(null);
+                        if (booked?.id === row.id) endUndo();
+                        void remove(row.id, `Buchung von ${time} gelöscht.`);
+                      }}
+                      aria-label={confirming ? `Buchung von ${time} wirklich löschen` : `Buchung von ${time} löschen`}>
+                      {confirming ? "Wirklich?" : "Löschen"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {today?.truncated && <p className="muted">Es werden nur die letzten 500 Buchungen angezeigt; die Summen gelten für diese.</p>}
+          {error && <p role="alert" className="error-message">{error}</p>}
+        </div>
+      </Modal>
+    </section>
+  );
+}

@@ -2287,3 +2287,132 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   .pw-offer-right { justify-content: space-between; }
   .pw-offer-price-col { flex-direction: row; align-items: baseline; gap: 8px; }
 }
+
+/* ── Getränkekasse below the counting buttons ─────────────────
+   Optional per device (Konto → Getränkekasse anzeigen). The counting
+   caps give up height to it; on short screens the page scrolls. */
+
+.count-screen[data-kasse] { overflow-y: auto; }
+.count-screen[data-kasse] .count-grid { flex: 1 0 clamp(120px, 22dvh, 260px); }
+/* Side by side again on phones, so the two caps and the till fit one screen. */
+@media (max-width: 640px) and (orientation: portrait) and (min-height: 480px) {
+  .count-screen[data-kasse] .count-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+}
+.count-screen[data-kasse] .count-actions { height: clamp(46px, 7dvh, 64px); }
+
+.kasse {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-areas: "sum" "drinks" "coins" "actions" "error";
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lift);
+}
+.kasse button { font-family: inherit; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.kasse button:disabled { cursor: default; }
+
+.kasse-summary { grid-area: sum; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: stretch; }
+.kasse-total, .kasse-change { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: 6px 10px; border-radius: 12px; }
+.kasse-total strong { font-size: clamp(22px, 3.2vw, 28px); font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.kasse-split, .kasse-given, .kasse-coins-back { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-change { background: var(--well); box-shadow: var(--shadow-well); transition: background-color 0.2s ease; }
+.kasse-change strong { font-size: 16px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--ink); }
+.kasse-change[data-state="change"] { background: var(--yellow); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.kasse-change[data-state="change"] strong, .kasse-change[data-state="change"] span { color: var(--yellow-ink); }
+.kasse-change[data-state="missing"] { background: var(--flag-soft); }
+.kasse-change[data-state="missing"] strong { color: var(--flag); }
+.kasse-change[data-state="exact"] { background: var(--moss-soft); }
+.kasse-change[data-state="exact"] strong { color: var(--moss); }
+.kasse-clear { align-self: center; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--ink-2); transition: background-color 0.15s ease, transform 0.3s var(--ease-spring), opacity 0.15s ease; }
+.kasse-clear svg { width: 20px; height: 20px; }
+.kasse-clear:disabled { opacity: 0.3; }
+.kasse-clear:not(:disabled):active { transform: scale(0.9); transition-duration: 0.08s; }
+
+.kasse-drinks { grid-area: drinks; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.kasse-drink { display: flex; gap: 4px; min-width: 0; }
+.kasse-drink-add {
+  position: relative; flex: 1; min-width: 0; min-height: 58px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  padding: 6px 12px; border: 0; border-radius: 14px; text-align: left;
+  transition: transform 0.3s var(--ease-spring), filter 0.15s ease;
+}
+.kasse-drink[data-drink="all"] .kasse-drink-add { background: var(--petrol); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--petrol-deep); }
+.kasse-drink[data-drink="water"] .kasse-drink-add { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.kasse-drink-name { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
+.kasse-drink-price { font-size: 12px; opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 40px); }
+.kasse-drink-count { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.kasse-drink-minus {
+  flex: 0 0 40px; border: 0; border-radius: 12px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap);
+  font-size: 22px; font-weight: 600; line-height: 1; transition: transform 0.3s var(--ease-spring), opacity 0.15s ease;
+}
+.kasse-drink-minus:disabled { opacity: 0.35; box-shadow: var(--shadow-well); background: transparent; }
+
+.kasse-coins { grid-area: coins; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.kasse-coin {
+  min-height: 44px; padding: 0 4px; border: 0; border-radius: 999px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap);
+  font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: transform 0.3s var(--ease-spring), background-color 0.15s ease;
+}
+.kasse-coin[data-big="true"] { font-weight: 700; }
+
+.kasse-actions { grid-area: actions; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
+.kasse-log-button, .kasse-book {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 52px; padding: 6px 12px;
+  border: 0; border-radius: 14px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: transform 0.3s var(--ease-spring), opacity 0.15s ease, background-color 0.15s ease;
+}
+.kasse-log-button { background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); }
+.kasse-book { background: var(--petrol); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--petrol-deep); font-variant-numeric: tabular-nums; }
+.kasse-book svg { width: 22px; height: 22px; flex-shrink: 0; }
+.kasse-book[data-undo="true"] { background: var(--cap); color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
+.kasse-book:disabled { opacity: 0.45; }
+.kasse :is(.kasse-drink-add, .kasse-drink-minus, .kasse-coin, .kasse-log-button, .kasse-book):not(:disabled):active { transform: translateY(1px) scale(0.97); transition-duration: 0.08s; transition-timing-function: ease-out; }
+@media (hover: hover) and (pointer: fine) {
+  .kasse :is(.kasse-drink-add, .kasse-coin, .kasse-log-button, .kasse-book):not(:disabled):hover { filter: brightness(1.04); }
+}
+.kasse-error { grid-area: error; margin: 0; font-size: 13px; color: var(--flag); }
+
+/* Wide screens: drinks, coins and the booking column side by side in two rows. */
+@media (min-width: 760px) {
+  .kasse { grid-template-columns: minmax(0, 2fr) minmax(0, 2.4fr) minmax(0, 2fr); grid-template-areas: "drinks coins sum" "drinks coins actions" "error error error"; }
+  .kasse-drink { flex-direction: column; }
+  .kasse-drink-add { min-height: 0; }
+  .kasse-drink-minus { flex: 0 0 36px; }
+  .kasse-coins { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kasse-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
+}
+@media (max-width: 380px) {
+  .kasse { padding: 8px; gap: 6px; }
+  .kasse-coins { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kasse-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .kasse-clear { width: 36px; }
+}
+
+.kasse-log { display: flex; flex-direction: column; gap: 12px; }
+.kasse-day-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kasse-day-totals > div { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); }
+.kasse-day-totals strong { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kasse-day-totals > div:first-child { background: var(--accent-soft); }
+.kasse-log-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: min(50dvh, 420px); overflow-y: auto; }
+.kasse-log-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--hairline); }
+.kasse-log-list li:first-child { border-top: 0; }
+.kasse-log-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kasse-log-text strong { font-size: 14px; font-weight: 600; }
+.kasse-log-text .muted { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-log-sum { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kasse-log-delete { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+
+/* Account setting: one row with a switch. */
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-lift); }
+.setting-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setting-row-text strong { font-size: 14px; font-weight: 600; }
+.setting-row-text small { font-size: 12px; color: var(--ink-3); line-height: 1.45; }
+.switch { position: relative; flex-shrink: 0; display: inline-block; width: 52px; height: 32px; cursor: pointer; }
+.switch input { position: absolute; inset: 0; width: 100% !important; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--sub); box-shadow: var(--shadow-well), inset 0 0 0 1px var(--hairline-strong); transition: background-color 0.2s ease; pointer-events: none; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 999px; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.3s var(--ease-spring); }
+.switch input:checked + span { background: var(--petrol); }
+.switch input:checked + span::after { transform: translateX(20px); }
+.switch input:focus-visible + span { box-shadow: 0 0 0 2px var(--accent); }
