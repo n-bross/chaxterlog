@@ -2298,20 +2298,19 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 @media (max-width: 640px) and (orientation: portrait) and (min-height: 480px) {
   .count-screen[data-kasse] .count-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
 }
-/* Portrait: the visit buttons give the till more room; coins and drinks share the extra height. */
+/* Portrait: the visit buttons give the till more room. */
 @media (orientation: portrait) {
   .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: 150px; max-height: 30dvh; }
   .count-screen[data-kasse] .kasse { flex: 1 0 auto; max-height: 64dvh; }
-  .count-screen[data-kasse] .kasse-keys { grid-template-rows: minmax(0, 1.6fr) minmax(64px, 1fr); }
-  .count-screen[data-kasse] .kasse-drink { height: auto; min-height: 64px; }
 }
 .count-screen[data-kasse] .count-actions { height: clamp(46px, 7dvh, 64px); }
 
 .kasse {
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 10px;
+  min-height: 300px;
   padding: 10px;
   border-radius: 18px;
   background: var(--panel);
@@ -2320,27 +2319,18 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse button { font-family: inherit; cursor: pointer; -webkit-user-select: none; user-select: none; }
 .kasse button:disabled { cursor: default; }
 
-/* Left: big keys, drinks on top, coins below. */
-.kasse-keys { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-width: 0; }
-.kasse-drinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* Left: the two big drink keys. */
+.kasse-drinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
 .kasse-drink {
-  height: 72px; min-width: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  padding: 4px 8px; border: 0; border-radius: 14px; text-align: center;
+  min-width: 0; min-height: 120px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px; border: 0; border-radius: 18px; text-align: center;
   transition: transform 0.3s var(--ease-spring), filter 0.15s ease;
 }
-.kasse-drink[data-drink="all"] { background: var(--petrol); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--petrol-deep); }
-.kasse-drink[data-drink="water"] { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
-.kasse-drink-name { font-size: clamp(18px, 2.6vw, 24px); font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
-.kasse-drink-price { font-size: 12px; opacity: 0.85; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.kasse-coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); gap: 6px; }
-.kasse-coin {
-  min-width: 0; padding: 0 4px; border: 0; border-radius: 14px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap);
-  font-size: clamp(15px, 2.2vw, 19px); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
-  transition: transform 0.3s var(--ease-spring), background-color 0.15s ease;
-}
-.kasse-coin[data-big="true"] { font-weight: 750; }
+.kasse-drink[data-drink="all"] { background: var(--petrol); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -3px 0 rgba(0, 0, 0, 0.12), 0 0 0 1px var(--petrol-deep); }
+.kasse-drink[data-drink="water"] { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.08), inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.kasse-drink-name { font-size: clamp(20px, 3.6vw, 34px); font-weight: 750; letter-spacing: -0.02em; line-height: 1.05; }
+.kasse-drink-price { font-size: 13px; opacity: 0.85; line-height: 1.3; }
 
 /* Right: the receipt, the total and the confirm key. */
 .kasse-receipt { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border-radius: 14px; background: var(--well); box-shadow: var(--shadow-well); }
@@ -2350,14 +2340,24 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-clear svg { width: 18px; height: 18px; }
 .kasse-clear:disabled { opacity: 0.3; }
 
-.kasse-lines { flex: 1; min-height: 72px; list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.kasse-lines { flex: 1; min-height: 60px; list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
 .kasse-lines li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 30px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .kasse-lines .kasse-empty { display: block; padding: 6px 2px; color: var(--ink-3); font-size: 13px; }
-.kasse-line-name { grid-column: 2; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 550; }
+.kasse-line-name { grid-column: 2; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
 .kasse-line-sum { grid-column: 3; font-weight: 600; color: var(--ink); }
 .kasse-line-pfand .kasse-line-name, .kasse-line-pfand .kasse-line-sum, .kasse-line-given .kasse-line-name { color: var(--ink-3); font-weight: 500; }
-.kasse-line-minus { grid-column: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); font-size: 18px; line-height: 1; }
+.kasse-line-minus { grid-column: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); }
 .kasse-line-minus svg { width: 14px; height: 14px; }
+
+/* A drink line is a stepper: − count + to change the amount in one tap. */
+.kasse-lines li.kasse-line-drink { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 44px; padding: 3px 8px 3px 3px; border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-lift); }
+.kasse-line-drink[data-drink="all"] { box-shadow: inset 3px 0 0 var(--petrol), var(--shadow-lift); }
+.kasse-line-drink[data-drink="water"] { box-shadow: inset 3px 0 0 #d8d600, var(--shadow-lift); }
+.kasse-stepper { grid-column: 1; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--sub); }
+.kasse-stepper button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); font-size: 22px; font-weight: 600; line-height: 1; transition: transform 0.3s var(--ease-spring), opacity 0.15s ease; }
+.kasse-stepper button:disabled { opacity: 0.35; }
+.kasse-stepper output { min-width: 28px; text-align: center; font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; }
+
 .kasse-lines li.kasse-change { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; border-radius: 10px; }
 .kasse-change strong { font-size: 16px; font-weight: 700; white-space: nowrap; }
 .kasse-change span { font-size: 12px; }
@@ -2365,13 +2365,21 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-change[data-state="missing"] { background: var(--flag-soft); color: var(--flag); }
 .kasse-change[data-state="exact"] { background: var(--moss-soft); color: var(--moss); }
 
+/* Rarely used: the coin pad for the customer's money opens from the small Gegeben key. */
+.kasse-given-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; animation: message-in 0.18s var(--ease-out); }
+.kasse-given-pad button { min-height: 36px; padding: 0 2px; border: 0; border-radius: 9px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 .kasse-total { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 2px 8px; padding: 8px 4px 0; border-top: 1px dashed var(--hairline-strong); }
 .kasse-total-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .kasse-total strong { justify-self: end; white-space: nowrap; font-size: clamp(24px, 3.6vw, 32px); font-weight: 750; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .kasse-split { grid-column: 1 / -1; justify-self: end; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+.kasse-pay { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kasse-pay[data-given] { grid-template-columns: auto minmax(0, 1fr); }
+.kasse-given-toggle { min-height: 56px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--cap); color: var(--ink-2); box-shadow: var(--shadow-cap); font-size: 12.5px; font-weight: 600; }
+.kasse-given-toggle[aria-expanded="true"] { color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
 .kasse-book {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 6px 12px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 56px; padding: 6px 12px;
   border: 0; border-radius: 14px; background: var(--petrol); color: #ffffff; font-size: 18px; font-weight: 650; white-space: nowrap;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--petrol-deep);
   transition: transform 0.3s var(--ease-spring), opacity 0.15s ease, background-color 0.15s ease;
@@ -2379,36 +2387,42 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-book svg { width: 22px; height: 22px; flex-shrink: 0; }
 .kasse-book[data-undo="true"] { background: var(--cap); color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
 .kasse-book:disabled { opacity: 0.45; }
-.kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book, .kasse-line-minus, .kasse-clear):not(:disabled):active { transform: translateY(1px) scale(0.97); transition-duration: 0.08s; transition-timing-function: ease-out; }
+.kasse :is(.kasse-drink, .kasse-log-button, .kasse-book, .kasse-line-minus, .kasse-clear, .kasse-stepper button, .kasse-given-pad button, .kasse-given-toggle):not(:disabled):active { transform: translateY(1px) scale(0.96); transition-duration: 0.08s; transition-timing-function: ease-out; }
 @media (hover: hover) and (pointer: fine) {
-  .kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book):not(:disabled):hover { filter: brightness(1.04); }
+  .kasse :is(.kasse-drink, .kasse-log-button, .kasse-book):not(:disabled):hover { filter: brightness(1.04); }
 }
 .kasse-error { margin: 0; font-size: 12.5px; color: var(--flag); }
 
-/* Phones: half keys, half receipt, so the lines stay readable. */
+/* Phones: half drinks, half receipt. */
 @media (max-width: 520px) {
-  .kasse { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; }
-  .kasse-drink { height: 64px; padding: 4px 6px; }
-  .kasse-drink-name { font-size: 17px; }
-  .kasse-drink-price { font-size: 10.5px; white-space: normal; line-height: 1.25; }
-  .kasse-coins { grid-auto-rows: minmax(46px, 1fr); }
-  .kasse-coin { font-size: 15px; border-radius: 12px; }
+  .kasse { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px; padding: 8px; }
+  .kasse-drinks { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .kasse-drink { min-height: 90px; }
+  .kasse-drink-name { font-size: 22px; }
+  .kasse-drink-price { font-size: 11.5px; }
   .kasse-receipt { padding: 6px; gap: 6px; }
   .kasse-log-button { font-size: 12px; padding: 4px 8px; }
-  .kasse-lines li { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 5px; font-size: 13px; }
-  .kasse-line-minus { width: 26px; height: 26px; }
-  .kasse-lines li.kasse-change { padding: 5px 8px; }
+  /* Name and price on top, the stepper full width below. */
+  .kasse-lines li.kasse-line-drink { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name sum" "step step"; gap: 4px; padding: 6px; }
+  .kasse-line-drink .kasse-line-name { grid-area: name; padding-left: 4px; }
+  .kasse-line-drink .kasse-line-sum { grid-area: sum; }
+  .kasse-line-drink .kasse-stepper { grid-area: step; display: grid; grid-template-columns: 1fr auto 1fr; }
+  .kasse-stepper button { width: auto; height: 38px; font-size: 22px; }
+  .kasse-stepper output { min-width: 32px; font-size: 16px; }
+  .kasse-lines li { font-size: 13px; }
   .kasse-change strong { font-size: 14px; }
-  .kasse-total { padding-top: 6px; }
   .kasse-total-label { font-size: 13px; }
   .kasse-total strong { font-size: 24px; }
   .kasse-split { font-size: 11px; white-space: normal; text-align: right; }
-  .kasse-book { font-size: 16px; min-height: 52px; }
+  .kasse-pay[data-given] { grid-template-columns: 62px minmax(0, 1fr); }
+  .kasse-given-toggle { min-height: 52px; padding: 0 4px; font-size: 11px; }
+  .kasse-book { font-size: 15px; min-height: 52px; padding: 6px 8px; }
 }
 
 @media (max-width: 380px) {
-  .kasse-drinks { gap: 6px; }
-  .kasse-drink { padding: 4px 4px; }
+  .kasse-pay[data-given] { grid-template-columns: 54px minmax(0, 1fr); }
+  .kasse-given-toggle { font-size: 10.5px; }
+  .kasse-book { font-size: 14px; }
 }
 
 .kasse-log { display: flex; flex-direction: column; gap: 12px; }

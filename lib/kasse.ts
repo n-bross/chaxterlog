@@ -90,6 +90,12 @@ export function readKasseVisible(storage: Pick<Storage, "getItem">) {
   try { return storage.getItem(KASSE_VISIBLE_KEY) === "1"; } catch { return false; }
 }
 
+/** Device setting: the small "Gegeben" key for entering the customer's money. On unless switched off. */
+export const KASSE_GIVEN_KEY = "chaxterlog-setting:kasse-given-off";
+export function readGivenEnabled(storage: Pick<Storage, "getItem">) {
+  try { return storage.getItem(KASSE_GIVEN_KEY) !== "1"; } catch { return true; }
+}
+
 /** "12,50", "12.5", "12 €" → 1250 cents; null for anything else. */
 export function parseEuro(input: string): number | null {
   const text = input.replace(/€/g, "").replace(/\s/g, "");

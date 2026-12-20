@@ -19,7 +19,7 @@ import { readRecords } from "@/lib/sync-state";
 import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
 import LegalLinks from "./legal-links";
-import { KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readKasseVisible } from "@/lib/kasse";
+import { KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readGivenEnabled, readKasseVisible } from "@/lib/kasse";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
   const { data: session } = authClient.useSession();
@@ -30,6 +30,18 @@ export default function Account({ user }: { user: { username: string; role: stri
   // null: not read yet or storage unavailable, never reported as "all transferred".
   const [localClicks, setLocalClicks] = useState<number | null>(null);
   const [kasseVisible, setKasseVisible] = useState(false);
+  const [givenEnabled, setGivenEnabled] = useState(true);
+
+  function toggleGiven(enabled: boolean) {
+    try {
+      if (enabled) localStorage.removeItem(KASSE_GIVEN_KEY);
+      else localStorage.setItem(KASSE_GIVEN_KEY, "1");
+      setGivenEnabled(enabled);
+      window.dispatchEvent(new Event(KASSE_SETTING_EVENT));
+    } catch {
+      setMessage("Einstellung konnte nicht gespeichert werden. Browserspeicher nicht verfügbar.");
+    }
+  }
 
   function toggleKasse(visible: boolean) {
     try {
@@ -60,6 +72,7 @@ export default function Account({ user }: { user: { username: string; role: stri
     }
     countLocalClicks();
     setKasseVisible(readKasseVisible(window.localStorage));
+    setGivenEnabled(readGivenEnabled(window.localStorage));
     // Other tabs change the queue too.
     const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) countLocalClicks(); };
     window.addEventListener("storage", storage);
@@ -200,6 +213,19 @@ export default function Account({ user }: { user: { username: string; role: stri
           <span aria-hidden="true" />
         </label>
       </section>
+
+      {kasseVisible && (
+        <section className="setting-row" aria-label="Gegeben-Knopf">
+          <div className="setting-row-text">
+            <strong>Gegeben-Knopf in der Kasse</strong>
+            <small>Kleiner Knopf neben „Bestätigen“: eintippen, was der Kunde gibt, und Rückgeld sehen. Gilt nur für dieses Gerät.</small>
+          </div>
+          <label className="switch">
+            <input type="checkbox" role="switch" checked={givenEnabled} onChange={(event) => toggleGiven(event.target.checked)} aria-label="Gegeben-Knopf in der Kasse anzeigen" />
+            <span aria-hidden="true" />
+          </label>
+        </section>
+      )}
 
       <AccordionSection title="Pfand & Wechselgeld" description="Pfand pro Getränk und Wechselgeld für den Kassenabschluss" meta="Kasse">
         <KasseSettingsCard admin={user.role === "admin"} />

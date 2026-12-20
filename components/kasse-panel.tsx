@@ -6,7 +6,7 @@ import { convex } from "@/lib/convex-client";
 import { createId } from "@/lib/device";
 import { errorMessage } from "@/lib/errors";
 import { dayKey } from "@/lib/tracking";
-import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, MAX_DRINKS, MAX_GIVEN, parseEuro, PFAND, split, type Cart, type Drink } from "@/lib/kasse";
+import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, MAX_DRINKS, MAX_GIVEN, parseEuro, PFAND, readGivenEnabled, split, type Cart, type Drink } from "@/lib/kasse";
 import type { FunctionReturnType } from "convex/server";
 import { Modal } from "./interior/modal";
 
@@ -26,6 +26,19 @@ export default function KassePanel() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [givenEnabled, setGivenEnabled] = useState(true);
+  const [givenOpen, setGivenOpen] = useState(false);
+
+  // Device setting (Konto): the small Gegeben key can be switched off.
+  useEffect(() => {
+    const read = () => setGivenEnabled(readGivenEnabled(localStorage));
+    read();
+    const onStorage = (event: StorageEvent) => { if (event.key === null || event.key === KASSE_GIVEN_KEY) read(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(KASSE_SETTING_EVENT, read);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_SETTING_EVENT, read); };
+  }, []);
+  useEffect(() => { if (!givenEnabled) { setGivenOpen(false); setCart((c) => (c.given ? { ...c, given: 0 } : c)); } }, [givenEnabled]);
 
   // The list and the day totals follow the calendar day the bookings are written to.
   useEffect(() => {
@@ -63,6 +76,7 @@ export default function KassePanel() {
     const amount = split(sale, pfandEach).total;
     // The till clears at once so the next customer can start; a failed send brings the receipt back.
     setCart(EMPTY);
+    setGivenOpen(false);
     setError(null);
     setBooked({ id, total: amount, at: Date.now() });
     if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -102,26 +116,19 @@ export default function KassePanel() {
 
   const x = <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>;
 
+  const drinkKeys = Object.keys(DRINKS) as Drink[];
+
   return (
     <section className="kasse" aria-label="Getränkekasse">
-      {/* Left: big keys, coins on top, drinks below. */}
-      <div className="kasse-keys">
-        <div className="kasse-coins" role="group" aria-label="Gegebenes Geld">
-          {COINS.map((coin) => (
-            <button key={coin} type="button" className="kasse-coin" data-big={coin >= 100} onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>
-              {coinLabel(coin)}
-            </button>
-          ))}
-        </div>
-        <div className="kasse-drinks">
-          {(Object.keys(DRINKS) as Drink[]).map((drink) => (
-            <button key={drink} type="button" className="kasse-drink" data-drink={drink} onClick={() => addDrink(drink, 1)}
-              aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(pfandEach)} Pfand. Im Bon: ${cart[drink]}`}>
-              <span className="kasse-drink-name">{DRINKS[drink].label}</span>
-              <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + Pfand</span>
-            </button>
-          ))}
-        </div>
+      {/* Left: the two big drink keys. */}
+      <div className="kasse-drinks">
+        {drinkKeys.map((drink) => (
+          <button key={drink} type="button" className="kasse-drink" data-drink={drink} onClick={() => addDrink(drink, 1)}
+            aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(pfandEach)} Pfand. Im Bon: ${cart[drink]}`}>
+            <span className="kasse-drink-name">{DRINKS[drink].label}</span>
+            <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + {euro(pfandEach)} Pfand</span>
+          </button>
+        ))}
       </div>
 
       {/* Right: the receipt, the total, and the key that books it. */}
@@ -130,19 +137,23 @@ export default function KassePanel() {
           <button type="button" className="kasse-log-button" onClick={() => { setConfirmDelete(null); setShowLog(true); }}>
             Buchungen{today ? ` · ${today.bookings.length}` : ""}
           </button>
-          <button type="button" className="kasse-clear" onClick={() => edit(() => EMPTY)} disabled={!hasDrinks && !cart.given} aria-label="Bon leeren" title="Bon leeren">{x}</button>
+          <button type="button" className="kasse-clear" onClick={() => { setGivenOpen(false); edit(() => EMPTY); }} disabled={!hasDrinks && !cart.given} aria-label="Bon leeren" title="Bon leeren">{x}</button>
         </div>
 
         <ul className="kasse-lines" aria-label="Bon">
           {!hasDrinks && !cart.given && <li className="kasse-empty">Noch nichts eingetragen</li>}
-          {(Object.keys(DRINKS) as Drink[]).filter((drink) => cart[drink] > 0).map((drink) => (
-            <li key={drink}>
-              <button type="button" className="kasse-line-minus" onClick={() => addDrink(drink, -1)} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
-              <span className="kasse-line-name">{cart[drink]}× {DRINKS[drink].label}</span>
+          {drinkKeys.filter((drink) => cart[drink] > 0).map((drink) => (
+            <li key={drink} className="kasse-line-drink" data-drink={drink}>
+              <span className="kasse-stepper" role="group" aria-label={`${DRINKS[drink].label}: Anzahl ${cart[drink]}`}>
+                <button type="button" onClick={() => addDrink(drink, -1)} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
+                <output aria-live="polite">{cart[drink]}</output>
+                <button type="button" onClick={() => addDrink(drink, 1)} disabled={cart[drink] >= MAX_DRINKS} aria-label={`${DRINKS[drink].label}: eins mehr`}>+</button>
+              </span>
+              <span className="kasse-line-name">{DRINKS[drink].label}</span>
               <span className="kasse-line-sum">{euro(cart[drink] * DRINKS[drink].price)}</span>
             </li>
           ))}
-          {hasDrinks && (
+          {hasDrinks && pfand > 0 && (
             <li className="kasse-line-pfand">
               <span className="kasse-line-name">Pfand ({cart.all + cart.water}×)</span>
               <span className="kasse-line-sum">{euro(pfand)}</span>
@@ -163,22 +174,37 @@ export default function KassePanel() {
           )}
         </ul>
 
+        {givenEnabled && givenOpen && (
+          <div className="kasse-given-pad" role="group" aria-label="Gegebenes Geld eintippen">
+            {COINS.map((coin) => (
+              <button key={coin} type="button" onClick={() => addCoin(coin)} aria-label={`${coinLabel(coin)} gegeben`}>{coinLabel(coin)}</button>
+            ))}
+          </div>
+        )}
+
         <div className="kasse-total">
           <span className="kasse-total-label">Gesamt</span>
           <strong>{euro(total)}</strong>
-          <span className="kasse-split">Kasse {euro(kasse)} · Pfand {euro(pfand)}</span>
+          {pfand > 0 && <span className="kasse-split">Kasse {euro(kasse)} · Pfand {euro(pfand)}</span>}
         </div>
 
-        {booked && !hasDrinks ? (
-          <button type="button" className="kasse-book" data-undo="true" onClick={undo} aria-label={`Buchung über ${euro(booked.total)} rückgängig machen`}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" /></svg>
-            Rückgängig
-          </button>
-        ) : (
-          <button type="button" className="kasse-book" onClick={book} disabled={!hasDrinks}>
-            {hasDrinks ? "Bestätigen" : "Getränk wählen"}
-          </button>
-        )}
+        <div className="kasse-pay" data-given={givenEnabled || undefined}>
+          {givenEnabled && (
+            <button type="button" className="kasse-given-toggle" aria-expanded={givenOpen} onClick={() => setGivenOpen((open) => !open)}>
+              Gegeben
+            </button>
+          )}
+          {booked && !hasDrinks ? (
+            <button type="button" className="kasse-book" data-undo="true" onClick={undo} aria-label={`Buchung über ${euro(booked.total)} rückgängig machen`}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" /></svg>
+              Rückgängig
+            </button>
+          ) : (
+            <button type="button" className="kasse-book" onClick={book} disabled={!hasDrinks}>
+              {hasDrinks ? "Bestätigen" : "Getränk wählen"}
+            </button>
+          )}
+        </div>
         {error && <p role="alert" className="kasse-error">{error}</p>}
       </div>
 
