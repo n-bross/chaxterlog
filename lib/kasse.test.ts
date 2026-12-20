@@ -38,3 +38,20 @@ test("euro formatting and the device setting", () => {
   assert.equal(readKasseVisible({ getItem: () => null }), false);
   assert.equal(readKasseVisible({ getItem: () => { throw new Error("blocked"); } }), false);
 });
+
+test("custom Pfand, euro input and the evening count", async () => {
+  const { closingDifference, parseEuro, validSettings } = await import("./kasse.ts");
+  assert.deepEqual(split({ all: 1, water: 1 }, 25), { total: 200, kasse: 150, pfand: 50 });
+  assert.deepEqual(split({ all: 2, water: 0 }, 0), { total: 200, kasse: 200, pfand: 0 });
+  assert.equal(parseEuro("87,50"), 8750);
+  assert.equal(parseEuro("87.5"), 8750);
+  assert.equal(parseEuro(" 50 € "), 5000);
+  assert.equal(parseEuro("0,05"), 5);
+  for (const bad of ["", "abc", "1,234", "-5", "1,2,3"]) assert.equal(parseEuro(bad), null);
+  // 50 € change money, 37,50 € booked: 87,50 € in the till is exact, 85 € is 2,50 € short.
+  assert.deepEqual(closingDifference(8750, 5000, 3750), { takings: 3750, difference: 0 });
+  assert.deepEqual(closingDifference(8500, 5000, 3750), { takings: 3500, difference: -250 });
+  assert.equal(validSettings({ pfand: 50, float: 5000 }), true);
+  assert.equal(validSettings({ pfand: 501, float: 5000 }), false);
+  assert.equal(validSettings({ pfand: 50, float: -1 }), false);
+});

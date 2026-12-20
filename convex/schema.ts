@@ -28,6 +28,12 @@ export default defineSchema({
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.string()),
   }).index("by_uuid", ["id"]).index("by_day_and_createdAt", ["day", "createdAt"]),
+  // Running totals per day for the statistics, updated with every booking and deletion.
+  kasseDays: defineTable({ day: v.string(), kasse: v.number(), pfand: v.number(), drinks: v.number(), bookings: v.number() }).index("by_day", ["day"]),
+  // Evening count: money in the till minus the change money, compared with the bookings.
+  kasseClosings: defineTable({ day: v.string(), counted: v.number(), float: v.number(), booked: v.number(), difference: v.number(), createdAt: v.number(), username: v.string() }).index("by_day", ["day"]),
+  // One document: Pfand per drink and the change money, the same on every device.
+  kasseSettings: defineTable({ key: v.literal("main"), pfand: v.number(), float: v.number(), updatedAt: v.number(), updatedBy: v.string() }).index("by_key", ["key"]),
   // Public meal signups reachable via QR code (/essen) and managed by staff (/essen/verwalten).
   meals: defineTable({
     id: v.string(),

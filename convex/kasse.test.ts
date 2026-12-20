@@ -15,10 +15,10 @@ function setup() {
   return t;
 }
 
-async function signIn(t: ReturnType<typeof setup>, username: string) {
+async function signIn(t: ReturnType<typeof setup>, username: string, role: "admin" | "user" = "user") {
   const now = Date.now();
   const user = await t.mutation(components.betterAuth.adapter.create, {
-    input: { model: "user", data: { name: username, username, email: `${username}@chaxter.invalid`, emailVerified: false, role: "user", banned: false, createdAt: now, updatedAt: now } },
+    input: { model: "user", data: { name: username, username, email: `${username}@chaxter.invalid`, emailVerified: false, role, banned: false, createdAt: now, updatedAt: now } },
   });
   const session = await t.mutation(components.betterAuth.adapter.create, {
     input: { model: "session", data: { userId: user._id, token: crypto.randomUUID(), expiresAt: now + 86_400_000, createdAt: now, updatedAt: now } },
@@ -57,5 +57,31 @@ describe("Getränkekasse", () => {
     await expect(staff.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 0, water: 0 })).rejects.toThrow("Ungültige Buchung.");
     await expect(t.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 1, water: 0 })).rejects.toThrow("Anmeldung erforderlich.");
     await expect(t.query(api.kasse.day, { day: dayKey() })).rejects.toThrow("Anmeldung erforderlich.");
+  });
+
+  test("Pfand aus den Einstellungen, Tagessummen und Kassenabschluss", async () => {
+    const t = setup();
+    const admin = await signIn(t, "kasse-admin", "admin");
+    const staff = await signIn(t, "kasse-team");
+    expect(await staff.query(api.kasse.settings, {})).toEqual({ pfand: 50, float: 5000 });
+    await expect(staff.mutation(api.kasse.saveSettings, { pfand: 25, float: 4000 })).rejects.toThrow("Admin erforderlich.");
+    await admin.mutation(api.kasse.saveSettings, { pfand: 25, float: 4000 });
+
+    const first = crypto.randomUUID();
+    await staff.mutation(api.kasse.book, { id: first, all: 2, water: 0 });
+    await staff.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 0, water: 2 });
+    let day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.kasse).toBe(300);
+    expect(day.pfand).toBe(100);
+
+    // 40 € change money + 3 € booked; 42,50 € counted is 50 ct short.
+    await staff.mutation(api.kasse.close, { counted: 4250 });
+    day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ counted: 4250, float: 4000, difference: -50, username: "kasse-team" });
+
+    // Deleting a booking afterwards moves the difference with it.
+    await staff.mutation(api.kasse.remove, { id: first });
+    const rows = await staff.query(api.kasse.range, { from: dayKey(), to: dayKey() });
+    expect(rows).toEqual([{ day: dayKey(), kasse: 100, pfand: 50, drinks: 2, bookings: 1, counted: 4250, float: 4000, difference: 150 }]);
   });
 });

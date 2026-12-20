@@ -10,6 +10,7 @@ import { PasswordStrength } from "./interior/password-strength";
 import TwoFactorCard from "./two-factor-card";
 import QrLoginCard from "./qr-login-card";
 import ApiTokenCard from "./api-token-card";
+import KasseSettingsCard from "./kasse-settings-card";
 import ChaxterLogo from "./chaxter-logo";
 import { useEffect, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -199,6 +200,10 @@ export default function Account({ user }: { user: { username: string; role: stri
           <span aria-hidden="true" />
         </label>
       </section>
+
+      <AccordionSection title="Pfand & Wechselgeld" description="Pfand pro Getränk und Wechselgeld für den Kassenabschluss" meta="Kasse">
+        <KasseSettingsCard admin={user.role === "admin"} />
+      </AccordionSection>
 
       <AccordionSection title="Gerätename ändern" description="Name dieses Browsers in der Statistik festlegen" meta="Gerät">
         {device && (

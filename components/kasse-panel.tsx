@@ -6,7 +6,8 @@ import { convex } from "@/lib/convex-client";
 import { createId } from "@/lib/device";
 import { errorMessage } from "@/lib/errors";
 import { dayKey } from "@/lib/tracking";
-import { changeFor, coinLabel, coinList, COINS, DRINKS, euro, MAX_DRINKS, MAX_GIVEN, PFAND, split, type Cart, type Drink } from "@/lib/kasse";
+import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, MAX_DRINKS, MAX_GIVEN, parseEuro, PFAND, split, type Cart, type Drink } from "@/lib/kasse";
+import type { FunctionReturnType } from "convex/server";
 import { Modal } from "./interior/modal";
 
 /** How long the Buchen key offers to take the last booking back. Any new tap ends it sooner. */
@@ -34,7 +35,9 @@ export default function KassePanel() {
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
 
   const today = useQuery(api.kasse.day, isAuthenticated ? { day } : "skip");
-  const { total, kasse, pfand } = split(cart);
+  // Pfand per drink comes from the shared settings (Konto); the server books with the same value.
+  const pfandEach = today?.settings.pfand ?? PFAND;
+  const { total, kasse, pfand } = split(cart, pfandEach);
   const change = changeFor(total, cart.given);
   const hasDrinks = cart.all + cart.water > 0;
 
@@ -57,7 +60,7 @@ export default function KassePanel() {
     if (!hasDrinks) return;
     const sale = cart;
     const id = createId();
-    const amount = split(sale).total;
+    const amount = split(sale, pfandEach).total;
     // The till clears at once so the next customer can start; a failed send brings the receipt back.
     setCart(EMPTY);
     setError(null);
@@ -113,7 +116,7 @@ export default function KassePanel() {
         <div className="kasse-drinks">
           {(Object.keys(DRINKS) as Drink[]).map((drink) => (
             <button key={drink} type="button" className="kasse-drink" data-drink={drink} onClick={() => addDrink(drink, 1)}
-              aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(PFAND)} Pfand. Im Bon: ${cart[drink]}`}>
+              aria-label={`${DRINKS[drink].label}: ${euro(DRINKS[drink].price)} plus ${euro(pfandEach)} Pfand. Im Bon: ${cart[drink]}`}>
               <span className="kasse-drink-name">{DRINKS[drink].label}</span>
               <span className="kasse-drink-price">{euro(DRINKS[drink].price)} + Pfand</span>
             </button>
@@ -215,10 +218,74 @@ export default function KassePanel() {
               })}
             </ul>
           )}
-          {today?.truncated && <p className="muted">Es werden nur die letzten 500 Buchungen angezeigt; die Summen gelten für diese.</p>}
+          {today?.truncated && <p className="muted">Es werden nur die letzten 500 Buchungen angezeigt; die Summen oben gelten für den ganzen Tag.</p>}
+          {today && <KasseClosing today={today} />}
           {error && <p role="alert" className="error-message">{error}</p>}
         </div>
       </Modal>
+    </section>
+  );
+}
+
+type Today = FunctionReturnType<typeof api.kasse.day>;
+
+/** Evening count: what is in the till, minus the change money, against the day's bookings. */
+function KasseClosing({ today }: { today: Today }) {
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const counted = parseEuro(input);
+  const float = today.settings.float;
+  const preview = counted === null ? null : closingDifference(counted, float, today.kasse);
+  const saved = today.closing;
+  const tone = (difference: number) => (difference === 0 ? "exact" : difference > 0 ? "over" : "short");
+  const diffText = (difference: number) => (difference === 0 ? "Stimmt genau" : `${difference > 0 ? "Zu viel" : "Fehlt"}: ${euro(Math.abs(difference))}`);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (counted === null) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await convex.mutation(api.kasse.close, { counted });
+      setInput("");
+      setMessage("Kassenabschluss gespeichert.");
+    } catch (err) {
+      setMessage(errorMessage(err, "Kassenabschluss konnte nicht gespeichert werden."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="kasse-closing" aria-label="Kassenabschluss">
+      <h3>Kassenabschluss</h3>
+      <p className="muted">Abends das Geld in der Kasse zählen (ohne Pfandkasse). Die {euro(float)} Wechselgeld werden abgezogen, der Rest muss zu den Buchungen passen.</p>
+      {saved && (
+        <div className="kasse-closing-saved" data-tone={tone(saved.difference)}>
+          <strong>{diffText(saved.difference)}</strong>
+          <span>Gezählt {euro(saved.counted)} − {euro(saved.float)} Wechselgeld = {euro(saved.counted - saved.float)} · gebucht {euro(today.kasse)}</span>
+          <span className="muted">{new Date(saved.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} · {saved.username}</span>
+        </div>
+      )}
+      <form onSubmit={save} className="kasse-closing-form">
+        <label>
+          Gezählt in der Kasse
+          <input inputMode="decimal" autoComplete="off" placeholder="z. B. 87,50" value={input} onChange={(event) => setInput(event.target.value)} aria-invalid={input !== "" && counted === null} />
+        </label>
+        <button type="submit" className="primary-button" disabled={busy || counted === null}>{saved ? "Neu speichern" : "Speichern"}</button>
+      </form>
+      {input !== "" && counted === null && <p className="error-message">Bitte einen Betrag wie 87,50 eingeben.</p>}
+      {preview && (
+        <dl className="kasse-closing-preview" data-tone={tone(preview.difference)}>
+          <div><dt>Gezählt</dt><dd>{euro(counted!)}</dd></div>
+          <div><dt>− Wechselgeld</dt><dd>{euro(float)}</dd></div>
+          <div><dt>= Einnahmen</dt><dd>{euro(preview.takings)}</dd></div>
+          <div><dt>Gebucht</dt><dd>{euro(today.kasse)}</dd></div>
+          <div className="kasse-closing-diff"><dt>Ergebnis</dt><dd>{diffText(preview.difference)}</dd></div>
+        </dl>
+      )}
+      {message && <p className="muted" role="status">{message}</p>}
     </section>
   );
 }

@@ -6,8 +6,16 @@ export const DRINKS = {
 } as const;
 export type Drink = keyof typeof DRINKS;
 
-/** Pfand per drink. It is handed back with the bottle, so it never counts as till money. */
+/** Default Pfand per drink. It is handed back with the bottle, so it never counts as till money. Set in Konto. */
 export const PFAND = 50;
+export const MAX_PFAND = 5_00;
+/** Default change money left in the till; the evening count subtracts it. */
+export const FLOAT = 50_00;
+export const MAX_FLOAT = 500_00;
+/** Most money a closing count can report. */
+export const MAX_COUNTED = 10_000_00;
+export const DEFAULT_SETTINGS = { pfand: PFAND, float: FLOAT };
+export type KasseSettings = typeof DEFAULT_SETTINGS;
 
 /** Coin keys for the amount the customer handed over. */
 export const COINS = [5, 10, 20, 50, 100, 200] as const;
@@ -26,9 +34,9 @@ export const KASSE_SETTING_EVENT = "chaxterlog:kasse-setting";
 export type Cart = { all: number; water: number; given: number };
 export type Split = { total: number; kasse: number; pfand: number };
 
-export function split({ all, water }: { all: number; water: number }): Split {
+export function split({ all, water }: { all: number; water: number }, pfandEach: number = PFAND): Split {
   const kasse = all * DRINKS.all.price + water * DRINKS.water.price;
-  const pfand = (all + water) * PFAND;
+  const pfand = (all + water) * pfandEach;
   return { total: kasse + pfand, kasse, pfand };
 }
 
@@ -80,4 +88,22 @@ export function changeFor(total: number, given: number): ChangeState {
 
 export function readKasseVisible(storage: Pick<Storage, "getItem">) {
   try { return storage.getItem(KASSE_VISIBLE_KEY) === "1"; } catch { return false; }
+}
+
+/** "12,50", "12.5", "12 €" → 1250 cents; null for anything else. */
+export function parseEuro(input: string): number | null {
+  const text = input.replace(/€/g, "").replace(/\s/g, "");
+  if (!/^\d{1,7}([.,]\d{1,2})?$/.test(text)) return null;
+  const [whole, fraction = ""] = text.split(/[.,]/);
+  return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+}
+
+/** Evening count: what is in the till minus the change money, compared with what was booked. */
+export function closingDifference(counted: number, float: number, booked: number) {
+  const takings = counted - float;
+  return { takings, difference: takings - booked };
+}
+
+export function validSettings({ pfand, float }: KasseSettings) {
+  return Number.isInteger(pfand) && pfand >= 0 && pfand <= MAX_PFAND && Number.isInteger(float) && float >= 0 && float <= MAX_FLOAT;
 }

@@ -2437,3 +2437,47 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .switch input:checked + span { background: var(--petrol); }
 .switch input:checked + span::after { transform: translateX(20px); }
 .switch input:focus-visible + span { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Kassenabschluss in the Buchungen dialog */
+.kasse-closing { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.kasse-closing h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.kasse-closing-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.kasse-closing-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
+.kasse-closing-form input { font-size: 18px; font-variant-numeric: tabular-nums; }
+.kasse-closing-saved { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.kasse-closing-saved strong { font-size: 16px; }
+.kasse-closing-preview { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); font-variant-numeric: tabular-nums; }
+.kasse-closing-preview > div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.kasse-closing-preview dt { color: var(--ink-3); }
+.kasse-closing-preview dd { margin: 0; font-weight: 600; }
+.kasse-closing-preview .kasse-closing-diff { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--hairline-strong); font-size: 16px; }
+:is(.kasse-closing-saved, .kasse-closing-preview .kasse-closing-diff)[data-tone="exact"], .kasse-closing-preview[data-tone="exact"] .kasse-closing-diff dd { color: var(--moss); }
+.kasse-closing-saved[data-tone="exact"] { background: var(--moss-soft); }
+.kasse-closing-saved:is([data-tone="short"], [data-tone="over"]) { background: var(--flag-soft); }
+.kasse-closing-saved:is([data-tone="short"], [data-tone="over"]) strong, .kasse-closing-preview:is([data-tone="short"], [data-tone="over"]) .kasse-closing-diff dd { color: var(--flag); }
+
+/* Pfand & Wechselgeld in Konto */
+.kasse-settings { display: flex; flex-direction: column; gap: 10px; }
+.kasse-settings label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
+.kasse-pfand-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Getränkekasse in the statistics */
+.kasse-stats { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px; background: var(--panel); box-shadow: var(--shadow-lift); }
+.kasse-stats h3 { margin: 0; }
+.kasse-stats-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kasse-stats-tiles > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); }
+.kasse-stats-tiles strong { font-size: clamp(18px, 2.6vw, 24px); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-stats-tiles small { font-size: 12px; color: var(--ink-3); }
+.kasse-stats-tiles > .kasse-stats-main { background: var(--petrol); color: #ffffff; box-shadow: 0 0 0 1px var(--petrol-deep); }
+.kasse-stats-tiles > .kasse-stats-main :is(.meta, small) { color: rgba(255, 255, 255, 0.8); }
+.kasse-stats-tiles > [data-tone="exact"] strong { color: var(--moss); }
+.kasse-stats-tiles > [data-tone="short"] strong { color: var(--flag); }
+.kasse-stats-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.kasse-stats-table :is(th, td) { padding: 8px 6px; text-align: right; border-top: 1px solid var(--hairline); white-space: nowrap; }
+.kasse-stats-table :is(thead th, tbody th) { text-align: left; }
+.kasse-stats-table thead th { border-top: 0; font-size: 11px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.kasse-stats-table tbody th { font-weight: 550; }
+.kasse-stats-table td[data-tone="exact"] { color: var(--moss); }
+.kasse-stats-table td[data-tone="short"] { color: var(--flag); font-weight: 600; }
+@media (max-width: 640px) { .kasse-stats-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kasse-stats { padding: 12px; } }
+@media (max-width: 640px) { .kasse-stats-table :is(th, td):nth-child(4) { display: none; } }
