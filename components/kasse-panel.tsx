@@ -190,7 +190,7 @@ export default function KassePanel() {
           {today === undefined ? <p className="muted">Lädt …</p> : today.bookings.length === 0 ? <p className="muted">Heute noch keine Buchungen.</p> : (
             <ul className="kasse-log-list">
               {today.bookings.map((row) => {
-                const items = [row.all ? `${row.all}× Alle` : "", row.water ? `${row.water}× Wasser` : ""].filter(Boolean).join(", ");
+                const items = [row.all ? `${row.all}× ${DRINKS.all.label}` : "", row.water ? `${row.water}× ${DRINKS.water.label}` : ""].filter(Boolean).join(", ");
                 const time = new Date(row.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
                 const confirming = confirmDelete === row.id;
                 return (

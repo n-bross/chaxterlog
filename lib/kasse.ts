@@ -1,7 +1,7 @@
 // Getränkekasse on the counting screen: prices, Pfand split and change, all in cents.
 
 export const DRINKS = {
-  all: { label: "Alle", price: 100 },
+  all: { label: "Getränk", price: 100 },
   water: { label: "Wasser", price: 50 },
 } as const;
 export type Drink = keyof typeof DRINKS;
