@@ -12,6 +12,7 @@ test("change is paid out with the fewest coins", () => {
   assert.deepEqual(changeCoins(385), [200, 100, 50, 20, 10, 5]);
   assert.deepEqual(changeCoins(40), [20, 20]);
   assert.deepEqual(changeCoins(0), []);
+  assert.deepEqual(changeCoins(1630), [1000, 500, 100, 20, 10]);
   assert.equal(coinList(changeCoins(470)), "2 × 2 €, 50 ct, 20 ct");
 });
 

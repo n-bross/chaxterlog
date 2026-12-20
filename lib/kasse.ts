@@ -19,8 +19,10 @@ export type KasseSettings = typeof DEFAULT_SETTINGS;
 
 /** Coin keys: loose amounts for the till (snacks and the like), and the pad for the customer's money. */
 export const COINS = [5, 10, 20, 50, 100, 200] as const;
-/** Coins used to give change, largest first. */
-const CHANGE_COINS = [200, 100, 50, 20, 10, 5, 2, 1] as const;
+/** The Gegeben pad also takes notes. */
+export const GIVEN_KEYS = [...COINS, 500, 1000, 2000, 5000] as const;
+/** Notes and coins used to give change, largest first. */
+const CHANGE_COINS = [2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
 
 /** Most drinks of one kind in a single booking; guards against stuck keys. */
 export const MAX_DRINKS = 50;

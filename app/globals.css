@@ -2374,7 +2374,8 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .kasse-change[data-state="exact"] { background: var(--moss-soft); color: var(--moss); }
 
 /* Rarely used: the coin pad for the customer's money opens from the small Gegeben key. */
-.kasse-given-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; animation: message-in 0.18s var(--ease-out); }
+.kasse-given-pad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; animation: message-in 0.18s var(--ease-out); }
+.kasse-given-pad button[data-note] { background: var(--moss-soft); }
 .kasse-given-pad button { min-height: 36px; padding: 0 2px; border: 0; border-radius: 9px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .kasse-total { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 2px 8px; padding: 8px 4px 0; border-top: 1px dashed var(--hairline-strong); }
@@ -2393,7 +2394,11 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   transition: transform 0.3s var(--ease-spring), opacity 0.15s ease, background-color 0.15s ease;
 }
 .kasse-book svg { width: 22px; height: 22px; flex-shrink: 0; }
-.kasse-book[data-undo="true"] { background: var(--cap); color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
+.kasse-book[data-undo="true"] { position: relative; isolation: isolate; overflow: hidden; background: var(--cap); color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
+/* The undo timer: a petrol band that shrinks across the key until undo is no longer possible. */
+.kasse-undo-timer { position: absolute; inset: 0; z-index: -1; background: color-mix(in oklab, var(--petrol) 22%, transparent); transform-origin: left center; animation: kasse-undo-run linear forwards; }
+@keyframes kasse-undo-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .kasse-undo-timer { animation-timing-function: steps(15, end); } }
 .kasse-book:disabled { opacity: 0.45; }
 .kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book, .kasse-line-minus, .kasse-clear, .kasse-stepper button, .kasse-given-pad button, .kasse-given-toggle):not(:disabled):active { transform: translateY(1px) scale(0.96); transition-duration: 0.08s; transition-timing-function: ease-out; }
 @media (hover: hover) and (pointer: fine) {
@@ -2424,6 +2429,8 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   .kasse-total strong { font-size: 24px; }
   .kasse-split { font-size: 11px; white-space: normal; text-align: right; }
   .kasse-pay[data-given] { grid-template-columns: 62px minmax(0, 1fr); }
+  .kasse-given-pad { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kasse-given-pad button { font-size: 12px; }
   .kasse-given-toggle { min-height: 52px; padding: 0 4px; font-size: 11px; }
   .kasse-book { font-size: 15px; min-height: 52px; padding: 6px 8px; }
 }

@@ -6,12 +6,12 @@ import { convex } from "@/lib/convex-client";
 import { createId } from "@/lib/device";
 import { errorMessage } from "@/lib/errors";
 import { dayKey } from "@/lib/tracking";
-import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, MAX_DRINKS, MAX_EXTRA, MAX_GIVEN, extraTotal, parseEuro, PFAND, readGivenEnabled, split, type Cart, type Drink } from "@/lib/kasse";
+import { changeFor, closingDifference, coinLabel, coinList, COINS, DRINKS, euro, GIVEN_KEYS, KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, MAX_DRINKS, MAX_EXTRA, MAX_GIVEN, extraTotal, parseEuro, PFAND, readGivenEnabled, split, type Cart, type Drink } from "@/lib/kasse";
 import type { FunctionReturnType } from "convex/server";
 import { Modal } from "./interior/modal";
 
 /** How long the Buchen key offers to take the last booking back. Any new tap ends it sooner. */
-const UNDO_MS = 2 * 60_000;
+const UNDO_MS = 15_000;
 const EMPTY: Cart = { all: 0, water: 0, extras: [], given: 0 };
 
 type Booked = { id: string; total: number; at: number };
@@ -71,6 +71,10 @@ export default function KassePanel() {
 
   const addDrink = (drink: Drink, step: 1 | -1) => edit((c) => ({ ...c, [drink]: Math.min(MAX_DRINKS, Math.max(0, c[drink] + step)) }));
   const addGiven = (cents: number) => edit((c) => ({ ...c, given: Math.min(MAX_GIVEN, c.given + cents) }));
+  const removeExtra = (cents: number) => edit((c) => {
+    const at = c.extras.lastIndexOf(cents);
+    return at < 0 ? c : { ...c, extras: [...c.extras.slice(0, at), ...c.extras.slice(at + 1)] };
+  });
   const addExtra = (cents: number) => edit((c) => (extraTotal(c) + cents > MAX_EXTRA ? c : { ...c, extras: [...c.extras, cents] }));
 
   async function book() {
@@ -160,20 +164,24 @@ export default function KassePanel() {
             <li key={drink} className="kasse-line-drink" data-drink={drink}>
               <span className="kasse-stepper" role="group" aria-label={`${DRINKS[drink].label}: Anzahl ${cart[drink]}`}>
                 <button type="button" onClick={() => addDrink(drink, -1)} aria-label={`${DRINKS[drink].label}: eins weniger`}>−</button>
-                <output aria-live="polite">{cart[drink]}</output>
+                <output aria-live="polite">{cart[drink]}×</output>
                 <button type="button" onClick={() => addDrink(drink, 1)} disabled={cart[drink] >= MAX_DRINKS} aria-label={`${DRINKS[drink].label}: eins mehr`}>+</button>
               </span>
               <span className="kasse-line-name">{DRINKS[drink].label}</span>
               <span className="kasse-line-sum">{euro(cart[drink] * DRINKS[drink].price)}</span>
             </li>
           ))}
-          {extra > 0 && (
-            <li className="kasse-line-extra">
-              <button type="button" className="kasse-line-minus" onClick={() => edit((c) => ({ ...c, extras: c.extras.slice(0, -1) }))} aria-label={`Letzten Betrag (${coinLabel(cart.extras[cart.extras.length - 1])}) entfernen`}>−</button>
-              <span className="kasse-line-name">Beträge ({cart.extras.map(coinLabel).join(" + ")})</span>
-              <span className="kasse-line-sum">{euro(extra)}</span>
+          {COINS.map((coin) => [coin, cart.extras.filter((c) => c === coin).length] as const).filter(([, n]) => n > 0).map(([coin, n]) => (
+            <li key={coin} className="kasse-line-drink kasse-line-coin">
+              <span className="kasse-stepper" role="group" aria-label={`${coinLabel(coin)}: ${n}×`}>
+                <button type="button" onClick={() => removeExtra(coin)} aria-label={`${coinLabel(coin)}: eins weniger`}>−</button>
+                <output aria-live="polite">{n}×</output>
+                <button type="button" onClick={() => addExtra(coin)} disabled={extra + coin > MAX_EXTRA} aria-label={`${coinLabel(coin)}: eins mehr`}>+</button>
+              </span>
+              <span className="kasse-line-name">{coinLabel(coin)}</span>
+              <span className="kasse-line-sum">{euro(n * coin)}</span>
             </li>
-          )}
+          ))}
           {hasDrinks && pfand > 0 && (
             <li className="kasse-line-pfand">
               <span className="kasse-line-name">Pfand ({cart.all + cart.water}×)</span>
@@ -197,8 +205,8 @@ export default function KassePanel() {
 
         {givenEnabled && givenOpen && (
           <div className="kasse-given-pad" role="group" aria-label="Gegebenes Geld eintippen">
-            {COINS.map((coin) => (
-              <button key={coin} type="button" onClick={() => addGiven(coin)} aria-label={`${coinLabel(coin)} gegeben`}>{coinLabel(coin)}</button>
+            {GIVEN_KEYS.map((coin) => (
+              <button key={coin} type="button" data-note={coin >= 500 || undefined} onClick={() => addGiven(coin)} aria-label={`${coinLabel(coin)} gegeben`}>{coinLabel(coin)}</button>
             ))}
           </div>
         )}
@@ -217,6 +225,8 @@ export default function KassePanel() {
           )}
           {booked && !hasItems ? (
             <button type="button" className="kasse-book" data-undo="true" onClick={undo} aria-label={`Buchung über ${euro(booked.total)} rückgängig machen`}>
+              {/* Runs down while undo is possible; then the normal key comes back. */}
+              <span key={booked.id} className="kasse-undo-timer" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" /></svg>
               Rückgängig
             </button>
