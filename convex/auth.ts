@@ -28,7 +28,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => ({
     "/convex/token": { window: 60, max: 1000 }, "/get-session": { window: 60, max: 1000 }, "/convex/jwks": false,
   } },
   user: { changeEmail: { enabled: false } },
-  disabledPaths: ["/sign-up/email", "/sign-in/email", "/request-password-reset", "/reset-password", "/update-user", "/change-email", "/delete-user"],
+  disabledPaths: ["/sign-up/email", "/sign-in/email", "/is-username-available", "/request-password-reset", "/reset-password", "/update-user", "/change-email", "/delete-user"],
   plugins: [qrLogin(), twoFactor({ issuer: "ChaxterLog" }), admin(), username({ minUsernameLength: 3, maxUsernameLength: 30, usernameValidator: (value: string) => /^[a-z0-9_.-]{3,30}$/i.test(value) }), convex({ authConfig })],
 }) satisfies BetterAuthOptions;
 export const createAuth = (ctx: GenericCtx<DataModel>) => betterAuth(createAuthOptions(ctx));

@@ -791,7 +791,8 @@ body:has(> .count-screen) { display: flex; flex-direction: column; height: 100dv
   align-items: start;
   width: 100%;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 1 1 0;
+  align-content: start;
   position: relative;
   z-index: 2;
 }
@@ -819,14 +820,15 @@ body:has(> .count-screen) { display: flex; flex-direction: column; height: 100dv
 .counter-count {
   position: relative;
   z-index: 2;
-  margin: auto 0;
+  flex-shrink: 0;
   font-size: clamp(32px, min(26cqw, 36cqh), 128px);
   font-weight: 750;
   line-height: 1;
   letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
 }
-.counter-bottom-section { position: relative; z-index: 2; display: flex; justify-content: center; width: 100%; flex-shrink: 0; }
+/* Top and bottom share the free space evenly, so the number sits in the middle of the key. */
+.counter-bottom-section { position: relative; z-index: 2; display: flex; justify-content: center; align-items: flex-end; width: 100%; flex: 1 1 0; }
 .counter-hold-hint {
   font-size: clamp(10px, min(4cqw, 7cqh), 13px);
   font-weight: 550;
@@ -2287,3 +2289,389 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   .pw-offer-right { justify-content: space-between; }
   .pw-offer-price-col { flex-direction: row; align-items: baseline; gap: 8px; }
 }
+
+/* ── Getränkekasse below the counting buttons ─────────────────
+   Optional per device (Konto → Getränkekasse anzeigen). The counting
+   caps give up height to it; on short screens the page scrolls. */
+
+.count-screen[data-kasse] { overflow-y: auto; }
+.count-screen[data-kasse] .count-grid { flex: 1 0 clamp(120px, 22dvh, 260px); }
+/* Side by side again on phones, so the two caps and the till fit one screen. */
+@media (max-width: 640px) and (orientation: portrait) and (min-height: 480px) {
+  .count-screen[data-kasse] .count-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+}
+/* Portrait: the visit buttons give the till more room. */
+/* Landscape and wide: the till takes the larger share instead of the visit buttons. */
+@media (orientation: landscape) {
+  .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: clamp(110px, 18dvh, 200px); max-height: 32dvh; }
+  .count-screen[data-kasse] .kasse { flex: 1 1 0; }
+}
+@media (orientation: portrait) {
+  .count-screen[data-kasse] .count-grid { flex: 1 1 0; min-height: 150px; max-height: 30dvh; }
+  .count-screen[data-kasse] .kasse { flex: 1 1 0; }
+}
+.count-screen[data-kasse] .count-actions { height: clamp(46px, 7dvh, 64px); }
+
+.kasse {
+  flex-shrink: 0;
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  /* Fixed to the space left on screen: a long receipt scrolls inside its list, the page stays put. */
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 300px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lift);
+}
+.kasse button { font-family: inherit; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.kasse button:disabled { cursor: default; }
+
+/* Left: coin amounts on top, the two drink keys below. */
+.kasse-keys { display: grid; grid-template-rows: minmax(0, 1.6fr) minmax(76px, 1fr); gap: 8px; min-width: 0; }
+.kasse-coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(46px, 1fr); gap: 6px; }
+.kasse-coin {
+  min-width: 0; padding: 0 4px; border: 0; border-radius: 14px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap);
+  font-size: clamp(15px, 2.2vw, 19px); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: transform 0.3s var(--ease-spring), background-color 0.15s ease;
+}
+.kasse-coin[data-big="true"] { font-weight: 750; }
+.kasse-drinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.kasse-drink {
+  min-width: 0; min-height: 76px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px; border: 0; border-radius: 18px; text-align: center;
+  transition: transform 0.3s var(--ease-spring), filter 0.15s ease;
+}
+.kasse-drink[data-drink="all"] { background: var(--petrol); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -3px 0 rgba(0, 0, 0, 0.12), 0 0 0 1px var(--petrol-deep); }
+.kasse-drink[data-drink="water"] { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.08), inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.kasse-drink-name { font-size: clamp(18px, 2.8vw, 26px); font-weight: 750; letter-spacing: -0.02em; line-height: 1.05; }
+.kasse-drink-price { font-size: 13px; opacity: 0.85; line-height: 1.3; }
+/* Tap feedback borrowed from the counting buttons (ring, ripple, rising pill). */
+.kasse-coin, .kasse-drink { position: relative; isolation: isolate; overflow: hidden; --tone: var(--petrol); --tone-soft: color-mix(in oklab, var(--petrol) 14%, transparent); --pop-ink: #ffffff; --press-feedback: var(--petrol); }
+.kasse-drink[data-drink="all"] { --tone: #ffffff; --tone-soft: rgba(255, 255, 255, 0.24); --pop-ink: var(--petrol); --press-feedback: var(--yellow); }
+.kasse-drink[data-drink="water"] { --tone: var(--yellow-ink); --tone-soft: rgba(16, 34, 43, 0.12); --pop-ink: var(--yellow); --press-feedback: var(--petrol); }
+.kasse-coin > :not([aria-hidden]), .kasse-drink > :not([aria-hidden]) { position: relative; z-index: 2; }
+.kasse-coin::after, .kasse-drink::after {
+  content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--press-feedback); opacity: 0; transition: opacity 0.35s ease-out;
+}
+.kasse-coin[data-flash="true"]::after, .kasse-drink[data-flash="true"]::after { opacity: 1; transition-duration: 0s; }
+.kasse-pop {
+  position: absolute; z-index: 4; padding: 3px 9px; border-radius: 999px; background: var(--tone); color: var(--pop-ink);
+  font-size: 15px; font-weight: 750; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums;
+  pointer-events: none; box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.4); animation: counter-pop 0.75s var(--ease-out) forwards;
+}
+
+/* Right: the receipt, the total and the confirm key. */
+.kasse-receipt { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 8px; border-radius: 14px; background: var(--well); box-shadow: var(--shadow-well); }
+.kasse-receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.kasse-log-button { min-height: 36px; min-width: 0; padding: 4px 10px; border: 0; border-radius: 10px; background: var(--cap); color: var(--ink-2); box-shadow: var(--shadow-cap); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-clear { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); transition: background-color 0.15s ease, transform 0.3s var(--ease-spring), opacity 0.15s ease; }
+.kasse-clear svg { width: 18px; height: 18px; }
+.kasse-clear:disabled { opacity: 0.3; }
+
+.kasse-lines { flex: 1 1 0; min-height: 60px; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.kasse-lines li { flex-shrink: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 30px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.kasse-lines .kasse-empty { display: block; padding: 6px 2px; color: var(--ink-3); font-size: 13px; }
+.kasse-line-name { grid-column: 2; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
+.kasse-line-sum { grid-column: 3; font-weight: 600; color: var(--ink); }
+.kasse-line-pfand .kasse-line-name, .kasse-line-pfand .kasse-line-sum, .kasse-line-given .kasse-line-name { color: var(--ink-3); font-weight: 500; }
+.kasse-line-minus { grid-column: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); }
+.kasse-line-minus svg { width: 14px; height: 14px; }
+
+/* A drink line is a stepper: − count + to change the amount in one tap. */
+.kasse-lines li.kasse-line-drink { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 44px; padding: 3px 8px 3px 3px; border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-lift); }
+.kasse-line-drink[data-drink="all"] { box-shadow: inset 3px 0 0 var(--petrol), var(--shadow-lift); }
+.kasse-line-drink[data-drink="water"] { box-shadow: inset 3px 0 0 #d8d600, var(--shadow-lift); }
+.kasse-stepper { grid-column: 1; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--sub); }
+.kasse-stepper button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); font-size: 22px; font-weight: 600; line-height: 1; transition: transform 0.3s var(--ease-spring), opacity 0.15s ease; }
+.kasse-stepper button:disabled { opacity: 0.35; }
+.kasse-stepper output { min-width: 28px; text-align: center; font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.kasse-lines li.kasse-change { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; border-radius: 10px; }
+.kasse-change strong { font-size: 16px; font-weight: 700; white-space: nowrap; }
+.kasse-change span { font-size: 12px; }
+.kasse-change[data-state="change"] { background: var(--yellow); color: var(--yellow-ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.kasse-change[data-state="missing"] { background: var(--flag-soft); color: var(--flag); }
+.kasse-change[data-state="exact"] { background: var(--moss-soft); color: var(--moss); }
+
+/* Rarely used: the coin pad for the customer's money opens from the small Gegeben key. */
+.kasse-given-pad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; animation: message-in 0.18s var(--ease-out); }
+.kasse-given-pad button[data-note] { background: var(--moss-soft); }
+.kasse-given-pad button { min-height: 36px; padding: 0 2px; border: 0; border-radius: 9px; background: var(--cap); color: var(--ink); box-shadow: var(--shadow-cap); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.kasse-total { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 2px 8px; padding: 8px 4px 0; border-top: 1px dashed var(--hairline-strong); }
+.kasse-total-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.kasse-total strong { justify-self: end; white-space: nowrap; font-size: clamp(24px, 3.6vw, 32px); font-weight: 750; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.kasse-split { grid-column: 1 / -1; justify-self: end; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.kasse-pay { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kasse-pay[data-given] { grid-template-columns: auto minmax(0, 1fr); }
+.kasse-given-toggle { min-height: 56px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--cap); color: var(--ink-2); box-shadow: var(--shadow-cap); font-size: 12.5px; font-weight: 600; }
+.kasse-given-toggle[aria-expanded="true"] { color: var(--ink); box-shadow: 0 0 0 1.5px var(--petrol), var(--shadow-cap); }
+.kasse-book {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 56px; padding: 6px 12px;
+  border: 0; border-radius: 14px; background: var(--petrol); color: #ffffff; font-size: 18px; font-weight: 650; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--petrol-deep);
+  transition: transform 0.3s var(--ease-spring), opacity 0.15s ease, background-color 0.15s ease;
+}
+.kasse-book svg { width: 22px; height: 22px; flex-shrink: 0; }
+.kasse-book[data-undo="true"] { position: relative; isolation: isolate; overflow: hidden; }
+/* The undo timer: a light veil grows over the petrol key. Fully grown it looks exactly like
+   the dimmed key (petrol at 45 % over the well), so the switch back to "Auswählen" does not jump. */
+.kasse-undo-timer { position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--well) 55%, transparent); transform-origin: left center; animation: kasse-undo-run linear forwards; }
+@keyframes kasse-undo-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .kasse-undo-timer { animation-timing-function: steps(8, end); } }
+.kasse-book:disabled { opacity: 0.45; }
+.kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book, .kasse-line-minus, .kasse-clear, .kasse-stepper button, .kasse-given-pad button, .kasse-given-toggle):not(:disabled):active { transform: translateY(1px) scale(0.96); transition-duration: 0.08s; transition-timing-function: ease-out; }
+@media (hover: hover) and (pointer: fine) {
+  .kasse :is(.kasse-drink, .kasse-coin, .kasse-log-button, .kasse-book):not(:disabled):hover { filter: brightness(1.04); }
+}
+.kasse-error { margin: 0; font-size: 12.5px; color: var(--flag); }
+
+/* Phones: half drinks, half receipt. */
+@media (max-width: 520px) {
+  .kasse { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px; padding: 8px; }
+  .kasse-drinks { gap: 6px; }
+  .kasse-drink { min-height: 68px; padding: 6px 4px; border-radius: 14px; }
+  .kasse-drink-name { font-size: 17px; }
+  .kasse-drink-price { font-size: 10.5px; }
+  .kasse-coin { font-size: 15px; border-radius: 12px; }
+  .kasse-receipt { padding: 6px; gap: 6px; }
+  .kasse-log-button { font-size: 12px; padding: 4px 8px; }
+  /* Name and price on top, the stepper full width below. */
+  .kasse-lines li.kasse-line-drink { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name sum" "step step"; gap: 4px; padding: 6px; }
+  .kasse-line-drink .kasse-line-name { grid-area: name; padding-left: 4px; }
+  .kasse-line-drink .kasse-line-sum { grid-area: sum; }
+  .kasse-line-drink .kasse-stepper { grid-area: step; display: grid; grid-template-columns: 1fr auto 1fr; }
+  .kasse-stepper button { width: auto; height: 38px; font-size: 22px; }
+  .kasse-stepper output { min-width: 32px; font-size: 16px; }
+  .kasse-lines li { font-size: 13px; }
+  .kasse-change strong { font-size: 14px; }
+  .kasse-total-label { font-size: 13px; }
+  .kasse-total strong { font-size: 24px; }
+  .kasse-split { font-size: 11px; white-space: normal; text-align: right; }
+  .kasse-pay[data-given] { grid-template-columns: 62px minmax(0, 1fr); }
+  .kasse-given-pad { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kasse-given-pad button { font-size: 12px; }
+  .kasse-given-toggle { min-height: 52px; padding: 0 4px; font-size: 11px; }
+  .kasse-book { font-size: 15px; min-height: 52px; padding: 6px 8px; }
+}
+
+@media (max-width: 380px) {
+  .kasse-pay[data-given] { grid-template-columns: 54px minmax(0, 1fr); }
+  .kasse-given-toggle { font-size: 10.5px; }
+  .kasse-book { font-size: 14px; }
+}
+
+.kasse-log { display: flex; flex-direction: column; gap: 12px; }
+.kasse-day-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kasse-day-totals > div { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); }
+.kasse-day-totals strong { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kasse-day-totals > div:first-child { background: var(--accent-soft); }
+.kasse-log-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: min(50dvh, 420px); overflow-y: auto; }
+.kasse-log-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--hairline); }
+.kasse-log-list li:first-child { border-top: 0; }
+.kasse-log-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kasse-log-text strong { font-size: 14px; font-weight: 600; }
+.kasse-log-text .muted { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-log-sum { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kasse-log-delete { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+
+/* Account setting: one row with a switch. */
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-lift); }
+.setting-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setting-row-text strong { font-size: 14px; font-weight: 600; }
+.setting-row-text small { font-size: 12px; color: var(--ink-3); line-height: 1.45; }
+.switch { position: relative; flex-shrink: 0; display: inline-block; width: 52px; height: 32px; cursor: pointer; }
+.switch input { position: absolute; inset: 0; width: 100% !important; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--sub); box-shadow: var(--shadow-well), inset 0 0 0 1px var(--hairline-strong); transition: background-color 0.2s ease; pointer-events: none; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 999px; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.3s var(--ease-spring); }
+.switch input:checked + span { background: var(--petrol); }
+.switch input:checked + span::after { transform: translateX(20px); }
+.switch input:focus-visible + span { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Kassenabschluss in the Buchungen dialog */
+.kasse-closing { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.kasse-closing h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.kasse-closing-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.kasse-closing-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
+.kasse-closing-form input { font-size: 18px; font-variant-numeric: tabular-nums; }
+.kasse-closing-saved { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.kasse-closing-saved strong { font-size: 16px; }
+.kasse-closing-fix { display: flex; flex-direction: column; gap: 8px; }
+.kasse-closing-fix p { margin: 0; font-size: 13px; }
+.kasse-closing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.kasse-closing-actions button { flex: 1 1 160px; }
+.kasse-closing-moved { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.kasse-closing-undo { padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--petrol); font: inherit; font-weight: 600; cursor: pointer; }
+.kasse-closing-preview { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); font-variant-numeric: tabular-nums; }
+.kasse-closing-preview > div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.kasse-closing-preview dt { color: var(--ink-3); }
+.kasse-closing-preview dd { margin: 0; font-weight: 600; }
+.kasse-closing-preview .kasse-closing-diff { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--hairline-strong); font-size: 16px; }
+:is(.kasse-closing-saved, .kasse-closing-preview .kasse-closing-diff)[data-tone="exact"], .kasse-closing-preview[data-tone="exact"] .kasse-closing-diff dd { color: var(--moss); }
+.kasse-closing-saved[data-tone="exact"] { background: var(--moss-soft); }
+.kasse-closing-saved:is([data-tone="short"], [data-tone="over"]) { background: var(--flag-soft); }
+.kasse-closing-saved:is([data-tone="short"], [data-tone="over"]) strong, .kasse-closing-preview:is([data-tone="short"], [data-tone="over"]) .kasse-closing-diff dd { color: var(--flag); }
+
+/* Pfand & Wechselgeld in Konto */
+.kasse-settings { display: flex; flex-direction: column; gap: 10px; }
+.kasse-settings label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 550; color: var(--ink-2); }
+.kasse-pfand-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Getränkekasse in the statistics */
+.kasse-stats { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px; background: var(--panel); box-shadow: var(--shadow-lift); }
+.kasse-stats h3 { margin: 0; }
+.kasse-stats-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kasse-stats-tiles > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--well); box-shadow: var(--shadow-well); }
+.kasse-stats-tiles strong { font-size: clamp(18px, 2.6vw, 24px); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kasse-stats-tiles small { font-size: 12px; color: var(--ink-3); }
+.kasse-stats-tiles > .kasse-stats-main { background: var(--petrol); color: #ffffff; box-shadow: 0 0 0 1px var(--petrol-deep); }
+.kasse-stats-tiles > .kasse-stats-main :is(.meta, small) { color: rgba(255, 255, 255, 0.8); }
+.kasse-stats-tiles > [data-tone="exact"] strong { color: var(--moss); }
+.kasse-stats-tiles > [data-tone="short"] strong { color: var(--flag); }
+.kasse-stats-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.kasse-stats-table :is(th, td) { padding: 8px 6px; text-align: right; border-top: 1px solid var(--hairline); white-space: nowrap; }
+.kasse-stats-table :is(thead th, tbody th) { text-align: left; }
+.kasse-stats-table thead th { border-top: 0; font-size: 11px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.kasse-stats-table tbody th { font-weight: 550; }
+.kasse-stats-table td[data-tone="exact"] { color: var(--moss); }
+.kasse-stats-table td[data-tone="short"] { color: var(--flag); font-weight: 600; }
+@media (max-width: 640px) { .kasse-stats-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kasse-stats { padding: 12px; } }
+@media (max-width: 640px) { .kasse-stats-table :is(th, td):nth-child(4) { display: none; } }
+
+/* ── Free arrangement (Konto → Kasse anordnen) ───────────────
+   Every key and the receipt sit on a 24 × 24 grid below the header, placed by
+   --fl-<item>-c/-r variables on the count screen; saved per device and screen size.
+   The wrappers dissolve (display: contents) so each key is a grid item of its own. */
+
+.count-screen[data-free] {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  grid-template-rows: auto repeat(24, minmax(0, 1fr));
+  gap: 8px;
+  overflow: hidden;
+}
+.count-screen[data-free] > .count-header { grid-column: 1 / -1; grid-row: 1; }
+.count-screen[data-free] > .error-message { grid-column: 1 / -1; grid-row: 2; z-index: 30; align-self: start; }
+.count-screen[data-free] :is(.count-grid, .kasse, .kasse-keys, .kasse-coins, .kasse-drinks) { display: contents; }
+.count-screen[data-free] [data-fl] { min-width: 0; min-height: 0; }
+.count-screen[data-free] .count-actions { height: auto; }
+.count-screen[data-free] [data-fl="actions"] { grid-column: var(--fl-actions-c); grid-row: var(--fl-actions-r); }
+.count-screen[data-free] [data-fl="u15"] { grid-column: var(--fl-u15-c); grid-row: var(--fl-u15-r); }
+.count-screen[data-free] [data-fl="o15"] { grid-column: var(--fl-o15-c); grid-row: var(--fl-o15-r); }
+.count-screen[data-free] [data-fl="coin-5"] { grid-column: var(--fl-coin-5-c); grid-row: var(--fl-coin-5-r); }
+.count-screen[data-free] [data-fl="coin-10"] { grid-column: var(--fl-coin-10-c); grid-row: var(--fl-coin-10-r); }
+.count-screen[data-free] [data-fl="coin-20"] { grid-column: var(--fl-coin-20-c); grid-row: var(--fl-coin-20-r); }
+.count-screen[data-free] [data-fl="coin-50"] { grid-column: var(--fl-coin-50-c); grid-row: var(--fl-coin-50-r); }
+.count-screen[data-free] [data-fl="coin-100"] { grid-column: var(--fl-coin-100-c); grid-row: var(--fl-coin-100-r); }
+.count-screen[data-free] [data-fl="coin-200"] { grid-column: var(--fl-coin-200-c); grid-row: var(--fl-coin-200-r); }
+.count-screen[data-free] [data-fl="all"] { grid-column: var(--fl-all-c); grid-row: var(--fl-all-r); }
+.count-screen[data-free] [data-fl="water"] { grid-column: var(--fl-water-c); grid-row: var(--fl-water-r); }
+.count-screen[data-free] [data-fl="receipt"] { grid-column: var(--fl-receipt-c); grid-row: var(--fl-receipt-r); }
+
+.count-screen[data-arranging] :is(.counter-button, .kasse button) { pointer-events: none; }
+.fl-box {
+  position: relative; z-index: 40; min-width: 0; min-height: 0;
+  border-radius: 14px; outline: 2px dashed var(--ink); outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px color-mix(in oklab, var(--panel) 70%, transparent);
+  background: color-mix(in oklab, var(--panel) 18%, transparent);
+  cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.fl-box[data-active] { cursor: grabbing; z-index: 45; background: color-mix(in oklab, var(--panel) 40%, transparent); outline-style: solid; }
+.fl-box:focus-visible { outline: 3px solid var(--petrol); }
+.fl-box[data-overlap] { outline-color: #e5484d; background: color-mix(in oklab, #e5484d 16%, transparent); }
+.fl-box[data-overlap] .fl-label, .fl-box[data-overlap] .fl-resize { background: #e5484d; color: #ffffff; }
+.fl-label { position: absolute; top: 6px; left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--ink); color: var(--panel); font-size: 11px; font-weight: 700; pointer-events: none; }
+.fl-resize {
+  position: absolute; right: 0; bottom: 0; width: 30px; height: 30px; border-radius: 12px 0 12px 0;
+  background: var(--ink); cursor: nwse-resize; touch-action: none;
+  -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%);
+}
+
+.layout-toolbar {
+  /* Over the header, which is not part of the arrangement, so no key is hidden while arranging. */
+  position: fixed; left: 50%; top: calc(4px + env(safe-area-inset-top)); z-index: 60; transform: translateX(-50%);
+  display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 6px;
+  width: max-content; max-width: calc(100vw - 24px); padding: 8px; border-radius: 16px;
+  background: var(--panel); box-shadow: 0 0 0 1px var(--hairline), 0 16px 40px -14px rgba(0, 0, 0, 0.5);
+}
+.layout-toolbar-hint { max-width: 46ch; padding: 0 6px; font-size: 12px; line-height: 1.3; color: var(--ink-3); }
+.layout-toolbar button { flex-shrink: 0; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); box-shadow: var(--shadow-cap); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.layout-toolbar button.layout-toolbar-done { background: var(--petrol); color: #ffffff; }
+
+/* ── Music (Music Assistant in a panel over the app) ─────────── */
+
+.music-setting .setting-row-text { flex: 1; }
+.music-setting-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 6px; }
+.music-setting-form input { font-size: 15px; }
+
+.music-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 80;
+  display: flex; flex-direction: column; width: min(460px, 100vw);
+  padding: calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
+  background: var(--panel); box-shadow: -18px 0 48px -24px rgba(0, 0, 0, 0.55);
+  transform: translateX(105%); transition: transform 0.32s var(--ease-out); pointer-events: none;
+}
+.music-panel[data-open] { transform: none; pointer-events: auto; }
+.music-panel-head { display: flex; align-items: center; gap: 10px; padding: 4px 4px 10px; }
+.music-panel-head strong { display: inline-flex; align-items: center; gap: 8px; flex: 1; font-size: 16px; }
+.music-panel-link { font-size: 13px; font-weight: 600; color: var(--petrol); }
+.music-panel-close { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--well); color: var(--ink); cursor: pointer; }
+.music-panel-close svg { width: 20px; height: 20px; }
+.music-frame { flex: 1; width: 100%; min-height: 0; border: 0; border-radius: 14px; background: var(--well); }
+.music-panel-note { flex: 1; padding: 14px; border-radius: 14px; background: var(--flag-soft); font-size: 14px; }
+.music-panel-note p { margin: 6px 0 0; color: var(--ink-2); }
+.music-panel-foot { margin: 8px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
+.music-pill {
+  position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 70;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--ink); color: var(--panel); box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.5); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+}
+
+/* Native staff control panel (music) */
+.music-ctrl { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 2px 4px 4px; }
+.music-ctrl-hint { margin: 0; font-size: 13px; color: var(--ink-3); }
+.music-ctrl-error { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--flag-soft); color: var(--ink); font-size: 13px; }
+.music-ctrl-offline { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--flag-soft); color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+.music-now { display: flex; align-items: center; gap: 12px; }
+.music-now-art { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: var(--well); flex: none; }
+.music-now-art-empty { display: block; }
+.music-now-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.music-now-text strong { font-size: 16px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-now-text span { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.music-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.music-progress-track > div { height: 100%; border-radius: 999px; background: var(--petrol); transition: width 0.6s linear; }
+.music-transport { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.music-transport button { display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); cursor: pointer; }
+.music-transport button:disabled { opacity: 0.4; cursor: default; }
+.music-transport button svg { width: 24px; height: 24px; }
+.music-transport-main { width: 60px !important; height: 60px !important; background: var(--ink) !important; color: var(--panel) !important; }
+.music-transport-main svg { width: 28px; height: 28px; }
+.music-volume { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.music-volume svg { width: 20px; height: 20px; flex: none; }
+.music-volume input { flex: 1; accent-color: var(--petrol); }
+.music-volume span { width: 36px; text-align: right; }
+.music-search input { width: 100%; font-size: 15px; }
+.music-list { display: flex; flex-direction: column; gap: 6px; }
+.music-list-head { margin: 2px 0 0; font-size: 12px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.music-row { display: flex; align-items: center; gap: 10px; padding: 4px; border-radius: 10px; }
+.music-row:hover { background: var(--well); }
+.music-row-art { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--well); flex: none; }
+.music-row-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.music-row-text strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-row-text span { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-row-add, .music-row-remove { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); cursor: pointer; flex: none; }
+.music-row:hover .music-row-add, .music-row:hover .music-row-remove { background: var(--panel); }
+.music-row-add svg, .music-row-remove svg { width: 18px; height: 18px; }
+.music-row-add:disabled, .music-row-remove:disabled { opacity: 0.4; cursor: default; }
+
+/* Party QR (music settings) */
+.party-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.party-qr .qr-code { width: min(240px, 100%); }
+.party-qr-link { font-size: 0.8rem; color: var(--petrol); word-break: break-all; }

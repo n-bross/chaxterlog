@@ -5,6 +5,7 @@ import ConvexProvider from "@/components/convex-provider";
 import { getToken } from "@/lib/auth-server";
 import AppUpdater from "@/components/app-updater";
 import StagingEnvironment from "@/components/staging-banner";
+import MusicOverlay from "@/components/music-overlay";
 import GermanValidation from "@/components/german-validation";
 
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", display: "swap" });
@@ -36,7 +37,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body>
         <StagingEnvironment />
         <GermanValidation />
-        <ConvexProvider initialToken={token}>{children}</ConvexProvider>
+        <ConvexProvider initialToken={token}>{children}<MusicOverlay /></ConvexProvider>
         <AppUpdater />
       </body>
     </html>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import KasseStatistics from "./kasse-statistics";
 import { listDays, listEvents } from "@/lib/client-data";
 import type { DailyAggregate } from "@/lib/aggregation";
 import EventAnalytics from "@/components/event-analytics";
@@ -286,6 +287,8 @@ export default function Statistics() {
             </p>
           )}
           {loaded && period !== "day" && stats.recordedDays > 0 && stats.recordedDays < 7 && <p className="analytics-note">Erste Tendenz: weniger als sieben Öffnungstage.</p>}
+
+          {anchor && <KasseStatistics from={range.start} to={range.end} />}
 
           {loaded && stats.total > 0 && (
             <>

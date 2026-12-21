@@ -10,6 +10,7 @@ import { PasswordStrength } from "./interior/password-strength";
 import TwoFactorCard from "./two-factor-card";
 import QrLoginCard from "./qr-login-card";
 import ApiTokenCard from "./api-token-card";
+import KasseSettingsCard from "./kasse-settings-card";
 import ChaxterLogo from "./chaxter-logo";
 import { useEffect, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -18,6 +19,9 @@ import { readRecords } from "@/lib/sync-state";
 import { STORAGE_PREFIX } from "@/lib/tracking";
 import { sendDiagnosticReport } from "@/lib/support";
 import LegalLinks from "./legal-links";
+import { KASSE_ARRANGE_FLAG } from "@/lib/kasse-layout";
+import MusicSettings from "@/components/music-settings";
+import { KASSE_GIVEN_KEY, KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readGivenEnabled, readKasseVisible } from "@/lib/kasse";
 
 export default function Account({ user }: { user: { username: string; role: string } }) {
   const { data: session } = authClient.useSession();
@@ -27,6 +31,30 @@ export default function Account({ user }: { user: { username: string; role: stri
   const [newPassword, setNewPassword] = useState("");
   // null: not read yet or storage unavailable, never reported as "all transferred".
   const [localClicks, setLocalClicks] = useState<number | null>(null);
+  const [kasseVisible, setKasseVisible] = useState(false);
+  const [givenEnabled, setGivenEnabled] = useState(true);
+
+  function toggleGiven(enabled: boolean) {
+    try {
+      if (enabled) localStorage.removeItem(KASSE_GIVEN_KEY);
+      else localStorage.setItem(KASSE_GIVEN_KEY, "1");
+      setGivenEnabled(enabled);
+      window.dispatchEvent(new Event(KASSE_SETTING_EVENT));
+    } catch {
+      setMessage("Einstellung konnte nicht gespeichert werden. Browserspeicher nicht verfügbar.");
+    }
+  }
+
+  function toggleKasse(visible: boolean) {
+    try {
+      if (visible) localStorage.setItem(KASSE_VISIBLE_KEY, "1");
+      else localStorage.removeItem(KASSE_VISIBLE_KEY);
+      setKasseVisible(visible);
+      window.dispatchEvent(new Event(KASSE_SETTING_EVENT));
+    } catch {
+      setMessage("Einstellung konnte nicht gespeichert werden. Browserspeicher nicht verfügbar.");
+    }
+  }
 
   // Support / Diagnostic state
   const [supportNotes, setSupportNotes] = useState("");
@@ -45,6 +73,8 @@ export default function Account({ user }: { user: { username: string; role: stri
       setMessage("Browserspeicher nicht verfügbar.");
     }
     countLocalClicks();
+    setKasseVisible(readKasseVisible(window.localStorage));
+    setGivenEnabled(readGivenEnabled(window.localStorage));
     // Other tabs change the queue too.
     const storage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) countLocalClicks(); };
     window.addEventListener("storage", storage);
@@ -174,6 +204,44 @@ export default function Account({ user }: { user: { username: string; role: stri
         </span>
         <span aria-hidden="true">→</span>
       </Link>
+
+      <section className="setting-row" aria-label="Getränkekasse">
+        <div className="setting-row-text">
+          <strong>Getränkekasse anzeigen</strong>
+          <small>Unter den U15/Ü15-Knöpfen: Getränke, Pfand, Rückgeld und Buchungen. Gilt nur für dieses Gerät.</small>
+        </div>
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={kasseVisible} onChange={(event) => toggleKasse(event.target.checked)} aria-label="Getränkekasse auf der Zählseite anzeigen" />
+          <span aria-hidden="true" />
+        </label>
+      </section>
+
+      {kasseVisible && (
+        <section className="setting-row" aria-label="Gegeben-Knopf">
+          <div className="setting-row-text">
+            <strong>Gegeben-Knopf in der Kasse</strong>
+            <small>Kleiner Knopf neben „Bestätigen“: eintippen, was der Kunde gibt, und Rückgeld sehen. Gilt nur für dieses Gerät.</small>
+          </div>
+          <label className="switch">
+            <input type="checkbox" role="switch" checked={givenEnabled} onChange={(event) => toggleGiven(event.target.checked)} aria-label="Gegeben-Knopf in der Kasse anzeigen" />
+            <span aria-hidden="true" />
+          </label>
+        </section>
+      )}
+
+      <Link href="/" className="manage-events-link" onClick={() => { try { sessionStorage.setItem(KASSE_ARRANGE_FLAG, "1"); } catch { /* ignore */ } }}>
+        <span>
+          <strong>Zählseite anordnen</strong>
+          <small>Jeden Knopf verschieben und in der Größe ändern – gilt für dieses Gerät und diese Bildschirmgröße{kasseVisible ? ", mit Kasse" : ", ohne Kasse"}</small>
+        </span>
+        <span aria-hidden="true">→</span>
+      </Link>
+
+      <MusicSettings />
+
+      <AccordionSection title="Pfand & Wechselgeld" description="Pfand pro Getränk und Wechselgeld für den Kassenabschluss" meta="Kasse">
+        <KasseSettingsCard admin={user.role === "admin"} />
+      </AccordionSection>
 
       <AccordionSection title="Gerätename ändern" description="Name dieses Browsers in der Statistik festlegen" meta="Gerät">
         {device && (

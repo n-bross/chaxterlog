@@ -30,6 +30,9 @@ export const change = mutation({ args: { action: v.string(), username: v.optiona
     if (["ban", "password", "remove"].includes(args.action)) {
       await (await auth.$context).internalAdapter.deleteVerificationByIdentifier(qrIdentifier(userId));
       await revokeAllTokens(ctx, userId);
+      // Also cut the colleague's Music Assistant access (drop the local token, revoke it in MA).
+      const musicName = (target.username as string | undefined) ?? "";
+      if (musicName) await ctx.scheduler.runAfter(0, internal.music.revokeAccess, { userId, username: musicName });
     }
     if (args.action === "ban") await authCall(() => auth.api.banUser({ headers, body: { userId, banReason: "Vom Admin gesperrt" } }), "Sperren fehlgeschlagen.");
     else if (args.action === "unban") await authCall(() => auth.api.unbanUser({ headers, body: { userId } }), "Freigeben fehlgeschlagen.");

@@ -21,6 +21,11 @@ import { LOCAL_CHANGE } from "@/lib/sync";
 import { useVisitSync } from "@/lib/use-visit-sync";
 import { createId, getDevice } from "@/lib/device";
 import SyncStatus from "@/components/sync-status";
+import KassePanel from "@/components/kasse-panel";
+import { MusicIcon, toggleMusic, useMusicUrl } from "@/components/music-overlay";
+import { FreeArranger, layoutVars, saveFreeLayout, snapshotLayout, useFreeLayout, useKasseArranging } from "@/components/kasse-layout";
+import type { FreeLayout } from "@/lib/kasse-layout";
+import { KASSE_SETTING_EVENT, KASSE_VISIBLE_KEY, readKasseVisible } from "@/lib/kasse";
 import type { ChaxterEvent } from "@/lib/events";
 
 const BACKFILL_IDLE_MS = 5 * 60_000;
@@ -55,6 +60,30 @@ export default function Counter({ user }: { user: { id: string; username: string
   const [lastEvent, setLastEvent] = useState<TrackEvent | null>(null);
   const [latestByGroup, setLatestByGroup] = useState<Record<AgeGroup, TrackEvent | null>>({ u15: null, o15: null });
   const [feedback, setFeedback] = useState("");
+  // Device setting from the account page: the Getränkekasse below the counting buttons.
+  const [kasseVisible, setKasseVisible] = useState(false);
+  useEffect(() => {
+    const read = () => setKasseVisible(readKasseVisible(localStorage));
+    read();
+    const onStorage = (event: StorageEvent) => { if (event.key === null || event.key === KASSE_VISIBLE_KEY) read(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(KASSE_SETTING_EVENT, read);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(KASSE_SETTING_EVENT, read); };
+  }, []);
+  const musicUrl = useMusicUrl();
+  // Per-device, per-screen-size arrangement of every key (Konto → Kasse anordnen).
+  const { key: layoutKey, layout: savedLayout } = useFreeLayout(kasseVisible);
+  const arranging = useKasseArranging();
+  const mainRef = useRef<HTMLElement>(null);
+  const [draftLayout, setDraftLayout] = useState<FreeLayout | null>(null);
+  const [snapshot, setSnapshot] = useState<{ key: string; layout: FreeLayout } | null>(null);
+  const freeLayout = draftLayout ?? savedLayout ?? (arranging && snapshot?.key === layoutKey ? snapshot.layout : null);
+  // Arranging a screen size for the first time starts from where everything sits right now.
+  useEffect(() => {
+    if (!arranging || freeLayout || !layoutKey) return;
+    const frame = requestAnimationFrame(() => { if (mainRef.current) setSnapshot({ key: layoutKey, layout: snapshotLayout(mainRef.current, layoutKey) }); });
+    return () => cancelAnimationFrame(frame);
+  }, [arranging, freeLayout, layoutKey]);
   const timers = useRef<Partial<Record<AgeGroup, ReturnType<typeof setTimeout>>>>({});
   const holdTimers = useRef<Record<AgeGroup, ReturnType<typeof setTimeout> | null>>({ u15: null, o15: null });
   const isLongPressRef = useRef<Record<AgeGroup, boolean>>({ u15: false, o15: false });
@@ -327,7 +356,14 @@ export default function Counter({ user }: { user: { id: string; username: string
   };
 
   return (
-    <main className="count-screen">
+    <main
+      className="count-screen"
+      data-kasse={kasseVisible || undefined}
+      ref={mainRef}
+      data-free={freeLayout ? true : undefined}
+      data-arranging={arranging || undefined}
+      style={freeLayout ? layoutVars(freeLayout) : undefined}
+    >
       <header className="count-header">
         <div className="count-header-left">
           <ChaxterLogo className="header-brand" />
@@ -342,6 +378,12 @@ export default function Counter({ user }: { user: { id: string; username: string
             <Icon name="meal" />
             <span className="stats-label">Essen</span>
           </Link>
+          {musicUrl && (
+            <button type="button" className="header-tool header-music-btn" onClick={toggleMusic} aria-label="Musik" title="Musik (Music Assistant)">
+              <MusicIcon />
+              <span className="stats-label">Musik</span>
+            </button>
+          )}
         </div>
 
         <div className="count-header-center">
@@ -424,6 +466,7 @@ export default function Counter({ user }: { user: { id: string; username: string
               onClick={(e) => handleClick(group, e)}
               aria-label={`${label}: einen Besuch zählen (Tippen für +1, gedrückt halten zum Abziehen für -1). Stand am ${selectedDay}: ${counts[group]}`}
               className={`counter-button ${color}`}
+              data-fl={group}
               data-flash={flash[group]}
               data-decrement={decrementFlash[group]}
               data-holding={holdingGroup === group}
@@ -452,7 +495,7 @@ export default function Counter({ user }: { user: { id: string; username: string
 
               <span className="counter-bottom-section">
                 <span className="counter-hold-hint" aria-hidden="true">
-                  {holdingGroup === group ? "Weiter halten: −1" : "Halten: −1"}
+                  {holdingGroup === group ? "Weiter halten …" : "Lange drücken: −1"}
                 </span>
               </span>
             </button>
@@ -460,7 +503,8 @@ export default function Counter({ user }: { user: { id: string; username: string
         })}
       </div>
 
-      <div className="count-actions" aria-label="Korrekturen">
+      {/* With the Kasse shown, a long press on a counting button is the correction; Undo/Redo give their room to the till. */}
+      {!kasseVisible && <div className="count-actions" data-fl="actions" aria-label="Korrekturen">
         <button
           type="button"
           onClick={redo}
@@ -481,7 +525,12 @@ export default function Counter({ user }: { user: { id: string; username: string
           <Icon name="undo" />
           <span>Undo</span>
         </button>
-      </div>
+      </div>}
+      {kasseVisible && <KassePanel />}
+      {arranging && freeLayout && (
+        <FreeArranger mainRef={mainRef} sizeKey={layoutKey} shown={freeLayout} onDraft={setDraftLayout}
+          onReset={() => { setSnapshot(null); saveFreeLayout(layoutKey, null); }} />
+      )}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{feedback}</div>
       {syncStatus.state === "conflict" && <div role="alert" className="error-message">{syncStatus.message} <Link className="underline" href="/login">Anmelden</Link></div>}
       {storageError && <div role="alert" className="error-message">{storageError} <button className="underline" onClick={refresh}>Erneut prüfen</button></div>}
