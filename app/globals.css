@@ -2671,6 +2671,14 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .music-row-add svg, .music-row-remove svg { width: 18px; height: 18px; }
 .music-row-add:disabled, .music-row-remove:disabled { opacity: 0.4; cursor: default; }
 
+.music-help { margin-top: 4px; border-top: 1px solid var(--line, var(--well)); padding-top: 10px; }
+.music-help summary { font-size: 13px; font-weight: 650; color: var(--petrol); cursor: pointer; list-style: none; }
+.music-help summary::-webkit-details-marker { display: none; }
+.music-help summary::before { content: "＋ "; }
+.music-help[open] summary::before { content: "－ "; }
+.music-help ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.music-help p { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+
 /* Party QR (music settings) */
 .party-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .party-qr .qr-code { width: min(240px, 100%); }

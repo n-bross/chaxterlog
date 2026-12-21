@@ -195,6 +195,17 @@ export default function MusicPanel({ active }: { active: boolean }) {
           )}
         </>
       )}
+
+      <details className="music-help">
+        <summary>Bluetooth-Box am Tablet verbinden</summary>
+        <ol>
+          <li>Box einschalten und in den Kopplungsmodus bringen (meist eine Taste halten, bis sie blinkt).</li>
+          <li>Am Tablet <strong>Einstellungen → Verbundene Geräte → Bluetooth</strong> öffnen, <strong>„Neues Gerät koppeln“</strong> antippen und die Box auswählen. Das ist nur einmal nötig.</li>
+          <li>Hier oben <strong>„Im neuen Tab“</strong> öffnen und in Music Assistant als Abspielgerät <strong>„Dieses Gerät“</strong> wählen.</li>
+          <li>Einen Titel starten – der Ton kommt jetzt aus der Box.</li>
+        </ol>
+        <p>Kein Ton? Am Tablet oben die Lautstärke-Taste drücken und prüfen, dass die Box als Ausgabe gewählt ist. Lautstärke geht an der Box selbst und mit dem Regler hier oben.</p>
+      </details>
     </div>
   );
 }
