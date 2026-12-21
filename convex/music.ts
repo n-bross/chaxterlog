@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireActor } from "./auth";
 
@@ -20,8 +20,45 @@ async function callMusicAssistant(command: string, args: Record<string, unknown>
     throw new ConvexError("Music Assistant ist gerade nicht erreichbar.");
   }
   if (!response.ok) throw new ConvexError("Music Assistant hat die Anfrage abgelehnt.");
-  return { base, result: await response.json().catch(() => null) };
+  const result = await response.json().catch(() => null);
+  // Music Assistant answers command errors with HTTP 200 and an error_code in the body.
+  if (result && typeof result === "object" && "error_code" in result) {
+    const code = (result as { error_code?: number }).error_code;
+    if (code === 10) throw new ConvexError("Es läuft gerade kein Abspielgerät. Öffne Music Assistant auf dem Gerät, das die Musik spielt.");
+    throw new ConvexError("Music Assistant hat die Anfrage abgelehnt.");
+  }
+  return { base, result };
 }
+
+/** The Music Assistant player the party queue plays on; the only player the server token may touch. */
+function partyPlayer(): string {
+  return process.env.MUSIC_PARTY_PLAYER_ID?.trim() || "pIGUaAX1gk8elyYzvih-iSxWr7R7JW_q03d4JBgpClM";
+}
+
+type MaImage = { path?: unknown; remotely_accessible?: unknown };
+/** Music Assistant hands out cover images as a remotely reachable CDN URL; only pass real https links on. */
+function imageUrl(image: unknown, images: unknown): string | null {
+  const pick = (image as MaImage) ?? (Array.isArray(images) ? (images[0] as MaImage) : undefined);
+  const path = pick?.path;
+  return typeof path === "string" && path.startsWith("https://") ? path : null;
+}
+function artistNames(artists: unknown): string {
+  if (!Array.isArray(artists)) return "";
+  return artists.map((a) => (a && typeof a === "object" ? String((a as { name?: unknown }).name ?? "") : "")).filter(Boolean).join(", ");
+}
+function mapItem(item: unknown): { id: string; name: string; artist: string; image: string | null } {
+  const it = (item ?? {}) as Record<string, unknown>;
+  const media = (it.media_item ?? null) as Record<string, unknown> | null;
+  const metadata = (media?.metadata ?? null) as { images?: unknown } | null;
+  return {
+    id: String(it.queue_item_id ?? ""),
+    name: String(media?.name ?? it.name ?? "Unbekannt"),
+    artist: artistNames(media?.artists),
+    image: imageUrl(it.image, metadata?.images),
+  };
+}
+
+const musicItem = v.object({ id: v.string(), name: v.string(), artist: v.string(), image: v.union(v.string(), v.null()) });
 
 /**
  * Guest link of the Music Assistant party (shown as a QR code in the settings).
@@ -112,5 +149,121 @@ export const sessionUrl = action({
     }
     if (!base) throw new ConvexError("Music Assistant ist auf dem Server nicht eingerichtet.");
     return `${base}/?code=${encodeURIComponent(token)}`;
+  },
+});
+
+/**
+ * Live state of the party player for the staff control panel: what is playing now, what comes next,
+ * whether a device is actually playing, and the volume. Any signed-in colleague may read it; the
+ * server token only ever sees the party player, never the home speakers. Polled by the panel.
+ */
+export const status = action({
+  args: {},
+  returns: v.object({
+    available: v.boolean(),
+    playing: v.boolean(),
+    volume: v.union(v.number(), v.null()),
+    position: v.number(),
+    duration: v.union(v.number(), v.null()),
+    nowPlaying: v.union(musicItem, v.null()),
+    queue: v.array(musicItem),
+  }),
+  handler: async (ctx) => {
+    await requireActor(ctx);
+    const queueId = partyPlayer();
+    const [queue, items, player] = await Promise.all([
+      callMusicAssistant("player_queues/get", { queue_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
+      callMusicAssistant("player_queues/items", { queue_id: queueId, limit: 60 }).then((r) => r.result),
+      callMusicAssistant("players/get", { player_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
+    ]);
+    // player_queues/items returns the queue in play order; the queue's current_index points at the
+    // position of the song playing now. (The per-item `index` field stays 0 while the queue is idle.)
+    const list = (Array.isArray(items) ? items : []) as Array<Record<string, unknown>>;
+    const currentIndex = typeof queue?.current_index === "number" && queue.current_index >= 0 ? queue.current_index : 0;
+    const current = list[currentIndex] ?? null;
+    const upcoming = list.slice(currentIndex + 1, currentIndex + 1 + 40);
+    return {
+      available: Boolean(queue?.available),
+      playing: String(queue?.state ?? "idle") === "playing",
+      volume: typeof player?.volume_level === "number" ? player.volume_level : null,
+      position: typeof queue?.elapsed_time === "number" ? queue.elapsed_time : 0,
+      duration: typeof current?.duration === "number" ? (current.duration as number) : null,
+      nowPlaying: current ? mapItem(current) : null,
+      queue: upcoming.map(mapItem),
+    };
+  },
+});
+
+/** Searches Music Assistant for playable tracks to add to the party queue. */
+export const search = action({
+  args: { query: v.string() },
+  returns: v.array(v.object({ uri: v.string(), name: v.string(), artist: v.string(), image: v.union(v.string(), v.null()), duration: v.union(v.number(), v.null()) })),
+  handler: async (ctx, { query }) => {
+    await requireActor(ctx);
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
+    const { result } = await callMusicAssistant("music/search", { search_query: trimmed, media_types: ["track"], limit: 24 });
+    const tracks = (result as { tracks?: unknown } | null)?.tracks;
+    if (!Array.isArray(tracks)) return [];
+    return tracks
+      .filter((t) => t && typeof t === "object" && typeof (t as { uri?: unknown }).uri === "string" && (t as { is_playable?: unknown }).is_playable !== false)
+      .map((t) => {
+        const track = t as Record<string, unknown>;
+        const metadata = (track.metadata ?? null) as { images?: unknown } | null;
+        return {
+          uri: String(track.uri),
+          name: String(track.name ?? "Unbekannt"),
+          artist: artistNames(track.artists),
+          image: imageUrl(undefined, metadata?.images),
+          duration: typeof track.duration === "number" ? track.duration : null,
+        };
+      });
+  },
+});
+
+/** Adds a track to the party queue (at the end, or right after the current song when playNext). */
+export const enqueue = action({
+  args: { uri: v.string(), playNext: v.optional(v.boolean()) },
+  returns: v.null(),
+  handler: async (ctx, { uri, playNext }) => {
+    await requireActor(ctx);
+    if (!/^[a-z0-9_]+:\/\/.+/i.test(uri)) throw new ConvexError("Ungültiger Titel.");
+    await callMusicAssistant("player_queues/play_media", { queue_id: partyPlayer(), media: uri, option: playNext ? "next" : "add" });
+    return null;
+  },
+});
+
+async function queueCommand(ctx: ActionCtx, command: string): Promise<null> {
+  await requireActor(ctx);
+  await callMusicAssistant(command, { queue_id: partyPlayer() });
+  return null;
+}
+
+/** Transport controls for the party player. All need a device actually playing (otherwise a clear message). */
+export const playPause = action({ args: {}, returns: v.null(), handler: (ctx) => queueCommand(ctx, "player_queues/play_pause") });
+export const next = action({ args: {}, returns: v.null(), handler: (ctx) => queueCommand(ctx, "player_queues/next") });
+export const previous = action({ args: {}, returns: v.null(), handler: (ctx) => queueCommand(ctx, "player_queues/previous") });
+
+/** Sets the party player's volume (0–100). */
+export const setVolume = action({
+  args: { level: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { level }) => {
+    await requireActor(ctx);
+    const volume = Math.max(0, Math.min(100, Math.round(level)));
+    await callMusicAssistant("players/cmd/volume_set", { player_id: partyPlayer(), volume_level: volume });
+    return null;
+  },
+});
+
+/** Removes a song from the party queue by its queue item id. */
+export const removeItem = action({
+  args: { id: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    await requireActor(ctx);
+    if (!id) throw new ConvexError("Kein Titel angegeben.");
+    await callMusicAssistant("player_queues/delete_item", { queue_id: partyPlayer(), item_id_or_index: id });
+    return null;
   },
 });

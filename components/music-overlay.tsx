@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useAction, useConvexAuth } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { blockedAsMixedContent, MUSIC_SETTING_EVENT, MUSIC_TOGGLE_EVENT, MUSIC_URL_KEY, readMusicUrl } from "@/lib/music";
+import MusicPanel from "./music-panel";
 
 /** Opens or closes the music panel from anywhere (the header button on the count screen). */
 export function toggleMusic() {
@@ -36,22 +37,20 @@ export default function MusicOverlay() {
   const [open, setOpen] = useState(false);
   const [started, setStarted] = useState(false);
   const [mixed, setMixed] = useState(false);
-  // Signed-in colleagues get Music Assistant with their own sign-in token, so no second password.
-  // Only used when the server's Music Assistant is the one this device points at.
+  // Signed-in colleagues get the native control panel (no personal recommendations) and a sign-in
+  // token for the full Music Assistant in a new tab (e.g. to start the player on the tablet), so no
+  // second password. Everyone else falls back to Music Assistant itself in the frame.
   const { isAuthenticated } = useConvexAuth();
   const sessionUrl = useAction(api.music.sessionUrl);
-  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!started || !url || frameUrl) return;
+    if (!isAuthenticated || !url) { setSignedUrl(null); return; }
     let cancelled = false;
-    const fallback = () => { if (!cancelled) setFrameUrl(url); };
-    if (!isAuthenticated) { fallback(); return; }
     sessionUrl({}).then((signed) => {
-      if (cancelled) return;
-      setFrameUrl(new URL(signed).origin === new URL(url).origin ? signed : url);
-    }, fallback);
+      if (!cancelled && new URL(signed).origin === new URL(url).origin) setSignedUrl(signed);
+    }, () => {});
     return () => { cancelled = true; };
-  }, [started, url, frameUrl, isAuthenticated, sessionUrl]);
+  }, [isAuthenticated, url, sessionUrl]);
 
   useEffect(() => {
     const toggle = () => setOpen((value) => { if (!value) setStarted(true); return !value; });
@@ -61,7 +60,6 @@ export default function MusicOverlay() {
   useEffect(() => {
     if (url) setMixed(blockedAsMixedContent(location.protocol, url));
     else { setOpen(false); setStarted(false); }
-    setFrameUrl(null);
   }, [url]);
   useEffect(() => {
     if (!open) return;
@@ -81,18 +79,20 @@ export default function MusicOverlay() {
       <aside className="music-panel" data-open={open || undefined} aria-label="Musik" aria-hidden={!open} inert={!open}>
         <header className="music-panel-head">
           <strong><MusicIcon /> Musik</strong>
-          <a href={url} target="_blank" rel="noreferrer" className="music-panel-link">Im neuen Tab</a>
+          <a href={signedUrl ?? url} target="_blank" rel="noreferrer" className="music-panel-link">Im neuen Tab</a>
           <button type="button" className="music-panel-close" onClick={() => setOpen(false)} aria-label="Musik schließen (spielt weiter)">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </header>
-        {mixed ? (
+        {isAuthenticated ? (
+          <MusicPanel active={open} />
+        ) : mixed ? (
           <div className="music-panel-note">
             <strong>Der Browser blockiert diese Adresse hier.</strong>
             <p>ChaxterLog läuft über HTTPS, Music Assistant unter {url} aber nur über HTTP. Music Assistant über HTTPS erreichbar machen (z. B. per Home-Assistant-Fernzugriff) oder „Im neuen Tab“ öffnen.</p>
           </div>
-        ) : started && frameUrl && (
-          <iframe className="music-frame" src={frameUrl} title="Music Assistant" allow="autoplay; encrypted-media; fullscreen; clipboard-write" />
+        ) : started && (
+          <iframe className="music-frame" src={url} title="Music Assistant" allow="autoplay; encrypted-media; fullscreen; clipboard-write" />
         )}
         <p className="music-panel-foot">Schließen lässt die Musik weiterlaufen. Wiedergabe auf dem Tablet: in Music Assistant den Browser-Player („Dieses Gerät“) wählen; die Bluetooth-Box wird in den Android-Einstellungen gekoppelt.</p>
       </aside>

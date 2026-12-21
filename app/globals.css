@@ -2633,6 +2633,44 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
   background: var(--ink); color: var(--panel); box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.5); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
 }
 
+/* Native staff control panel (music) */
+.music-ctrl { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 2px 4px 4px; }
+.music-ctrl-hint { margin: 0; font-size: 13px; color: var(--ink-3); }
+.music-ctrl-error { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--flag-soft); color: var(--ink); font-size: 13px; }
+.music-ctrl-offline { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--flag-soft); color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+.music-now { display: flex; align-items: center; gap: 12px; }
+.music-now-art { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: var(--well); flex: none; }
+.music-now-art-empty { display: block; }
+.music-now-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.music-now-text strong { font-size: 16px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-now-text span { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.music-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.music-progress-track > div { height: 100%; border-radius: 999px; background: var(--petrol); transition: width 0.6s linear; }
+.music-transport { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.music-transport button { display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); cursor: pointer; }
+.music-transport button:disabled { opacity: 0.4; cursor: default; }
+.music-transport button svg { width: 24px; height: 24px; }
+.music-transport-main { width: 60px !important; height: 60px !important; background: var(--ink) !important; color: var(--panel) !important; }
+.music-transport-main svg { width: 28px; height: 28px; }
+.music-volume { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.music-volume svg { width: 20px; height: 20px; flex: none; }
+.music-volume input { flex: 1; accent-color: var(--petrol); }
+.music-volume span { width: 36px; text-align: right; }
+.music-search input { width: 100%; font-size: 15px; }
+.music-list { display: flex; flex-direction: column; gap: 6px; }
+.music-list-head { margin: 2px 0 0; font-size: 12px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.music-row { display: flex; align-items: center; gap: 10px; padding: 4px; border-radius: 10px; }
+.music-row:hover { background: var(--well); }
+.music-row-art { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--well); flex: none; }
+.music-row-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.music-row-text strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-row-text span { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-row-add, .music-row-remove { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink); cursor: pointer; flex: none; }
+.music-row:hover .music-row-add, .music-row:hover .music-row-remove { background: var(--panel); }
+.music-row-add svg, .music-row-remove svg { width: 18px; height: 18px; }
+.music-row-add:disabled, .music-row-remove:disabled { opacity: 0.4; cursor: default; }
+
 /* Party QR (music settings) */
 .party-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .party-qr .qr-code { width: min(240px, 100%); }
