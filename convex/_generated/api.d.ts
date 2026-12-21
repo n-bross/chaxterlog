@@ -18,6 +18,7 @@ import type * as exports from "../exports.js";
 import type * as http from "../http.js";
 import type * as kasse from "../kasse.js";
 import type * as meals from "../meals.js";
+import type * as music from "../music.js";
 import type * as priceWatch from "../priceWatch.js";
 import type * as qrLogin from "../qrLogin.js";
 import type * as setup from "../setup.js";
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   kasse: typeof kasse;
   meals: typeof meals;
+  music: typeof music;
   priceWatch: typeof priceWatch;
   qrLogin: typeof qrLogin;
   setup: typeof setup;
