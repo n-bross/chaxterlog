@@ -86,6 +86,8 @@ Grenzen, die iOS vorgibt:
 
 ## 5. Android: HTTP Shortcuts (Knöpfe)
 
+Einfacher ist die eigene [ChaxterLog-App für Android](android-app.md). HTTP Shortcuts bleibt die Alternative ohne sie.
+
 [HTTP Shortcuts](https://http-shortcuts.rmy.ch/) ist kostenlos und Open Source (Play Store und F-Droid) und das Gegenstück zu Apple Kurzbefehlen. Menübezeichnungen können je nach App-Version leicht abweichen.
 
 1. Einmalig unter **Variablen** eine Konstante `token` mit dem Wert `chx_…` anlegen.

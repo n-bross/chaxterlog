@@ -1,0 +1,94 @@
+package de.nbross.chaxterlog
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.Geofence
+import com.google.android.gms.location.GeofencingEvent
+import com.google.android.gms.location.GeofencingRequest
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
+
+/** Starts the counter on arrival at the saved place and ends it on leaving. The place stays on the phone. */
+object Arrival {
+    // Below about 100 m indoor positioning jumps in and out of the circle.
+    private const val RADIUS_M = 150f
+
+    fun granted(context: Context, permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    fun allowed(context: Context) = granted(context, Manifest.permission.ACCESS_FINE_LOCATION) &&
+        (Build.VERSION.SDK_INT < 29 || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+    fun enabled(context: Context) = Counter.prefs(context).contains("latitude")
+
+    /** Calls [ask] with a system dialog when location or its accuracy is off, otherwise [ready]. */
+    fun checkSettings(context: Context, ready: () -> Unit, ask: (PendingIntent) -> Unit) {
+        val request = LocationSettingsRequest.Builder().addLocationRequest(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000).build()).build()
+        LocationServices.getSettingsClient(context).checkLocationSettings(request)
+            .addOnSuccessListener { ready() }
+            .addOnFailureListener { if (it is ResolvableApiException) ask(it.resolution) else ready() }
+    }
+
+    /** Saves the current position as the workplace. The callback gets an error text, or null on success. */
+    @SuppressLint("MissingPermission")
+    fun saveHere(context: Context, done: (String?) -> Unit) {
+        val request = CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setDurationMillis(20_000).build()
+        LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(request, null)
+            .addOnSuccessListener { here ->
+                if (here == null || here.accuracy > 100) return@addOnSuccessListener done("Standort zu ungenau. Bitte am Fenster oder draußen vor der Tür noch einmal versuchen.")
+                Counter.prefs(context).edit { putString("latitude", here.latitude.toString()); putString("longitude", here.longitude.toString()) }
+                register(context, startIfInside = true) { error -> if (error != null) forget(context); done(error) }
+            }
+            .addOnFailureListener { done("Standort nicht verfügbar. Bitte den Standort am Handy einschalten.") }
+    }
+
+    /** Android forgets geofences on restart, on app updates and when location is switched off. */
+    @SuppressLint("MissingPermission")
+    fun register(context: Context, startIfInside: Boolean, done: (String?) -> Unit = {}) {
+        val prefs = Counter.prefs(context)
+        val latitude = prefs.getString("latitude", null)?.toDoubleOrNull()
+        val longitude = prefs.getString("longitude", null)?.toDoubleOrNull()
+        if (latitude == null || longitude == null || !allowed(context)) return done("Standort-Berechtigung fehlt.")
+        val fence = Geofence.Builder().setRequestId("chaxter").setCircularRegion(latitude, longitude, RADIUS_M)
+            .setExpirationDuration(Geofence.NEVER_EXPIRE)
+            .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT).build()
+        val request = GeofencingRequest.Builder().addGeofence(fence)
+            .setInitialTrigger(if (startIfInside) GeofencingRequest.INITIAL_TRIGGER_ENTER else 0).build()
+        LocationServices.getGeofencingClient(context).addGeofences(request, pending(context))
+            .addOnSuccessListener { done(null) }
+            .addOnFailureListener { Log.w("ChaxterLog", "Geofence", it); done("Automatik nicht verfügbar. Bitte in den Einstellungen die Standortgenauigkeit einschalten.") }
+    }
+
+    fun forget(context: Context) {
+        Counter.prefs(context).edit { remove("latitude"); remove("longitude") }
+        LocationServices.getGeofencingClient(context).removeGeofences(pending(context))
+    }
+
+    // Google Play services adds the event to the intent, so it has to be mutable. It is explicit, so no other app receives it.
+    private fun pending(context: Context) = PendingIntent.getBroadcast(
+        context, 0, Intent(context, ArrivalReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0,
+    )
+}
+
+class ArrivalReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != null) return Arrival.register(context, startIfInside = true)
+        val event = GeofencingEvent.fromIntent(intent) ?: return
+        if (event.hasError()) { Log.w("ChaxterLog", "Geofence error ${event.errorCode}"); return }
+        when (event.geofenceTransition) {
+            Geofence.GEOFENCE_TRANSITION_ENTER -> if (Counter.token(context) != null) CounterService.start(context)
+            Geofence.GEOFENCE_TRANSITION_EXIT -> CounterService.stop(context)
+        }
+    }
+}

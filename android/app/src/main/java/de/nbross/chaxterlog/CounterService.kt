@@ -1,0 +1,141 @@
+package de.nbross.chaxterlog
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.widget.RemoteViews
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+/** Keeps the counter notification visible and its totals current while someone is on duty. */
+class CounterService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var polling: Job? = null
+    private var startedAt = 0L
+    // Totals only matter while someone can see them, so nothing runs while the screen is off.
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = if (intent.action == Intent.ACTION_SCREEN_ON) poll() else { polling?.cancel(); Unit }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startedAt = SystemClock.elapsedRealtime()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Zähler", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Dauerhafte Mitteilung mit den Zählknöpfen"
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        show()
+        running.value = true
+        scope.launch { Counter.state.collect { show() } }
+        ContextCompat.registerReceiver(this, screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (getSystemService(PowerManager::class.java).isInteractive) poll()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every startForegroundService call must be answered, also when the service already runs.
+        // It also brings the notification back after a swipe (possible since Android 14).
+        show()
+        when (intent?.action) {
+            U15 -> Counter.count(this, Group.U15)
+            O15 -> Counter.count(this, Group.O15)
+            UNDO -> Counter.undo(this)
+        }
+        if (Counter.token(this) == null) stopSelf()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running.value = false
+        unregisterReceiver(screen)
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun poll() {
+        polling?.cancel()
+        polling = scope.launch {
+            while (true) {
+                // Safety net when the departure was never noticed.
+                if (SystemClock.elapsedRealtime() - startedAt > MAX_MS) return@launch stopSelf()
+                Counter.refresh(this@CounterService)
+                delay(POLL_MS)
+            }
+        }
+    }
+
+    private fun show() {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, ID, notification(Counter.state.value), type)
+    }
+
+    private fun action(name: String) = PendingIntent.getForegroundService(this, 0, Intent(this, CounterService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun notification(state: CounterState): Notification {
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_tally)
+            .setColor(getColor(R.color.petrol))
+            .setContentTitle("U15: ${state.u15} · Ü15: ${state.o15}")
+            .setContentText(state.status)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setDeleteIntent(action(SHOW))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            // Normal notifications hide their buttons while collapsed, so the buttons are the content itself.
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(views(R.layout.notification_small, state))
+            .setCustomBigContentView(views(R.layout.notification_big, state).apply { setTextViewText(R.id.status, state.status) })
+            .build()
+    }
+
+    private fun views(layout: Int, state: CounterState) = RemoteViews(packageName, layout).apply {
+        setTextViewText(R.id.u15_value, state.u15)
+        setTextViewText(R.id.o15_value, state.o15)
+        setContentDescription(R.id.u15, "U15 plus eins, Stand ${state.u15}")
+        setContentDescription(R.id.o15, "Ü15 plus eins, Stand ${state.o15}")
+        setOnClickPendingIntent(R.id.u15, action(U15))
+        setOnClickPendingIntent(R.id.o15, action(O15))
+        setOnClickPendingIntent(R.id.undo, action(UNDO))
+    }
+
+    companion object {
+        private const val CHANNEL = "counter"
+        private const val ID = 1
+        private const val U15 = "u15"
+        private const val O15 = "o15"
+        private const val UNDO = "undo"
+        private const val SHOW = "show"
+        private const val POLL_MS = 10_000L
+        private const val MAX_MS = 14 * 60 * 60 * 1000L
+        val running = MutableStateFlow(false)
+
+        fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, CounterService::class.java).setAction(SHOW))
+        fun stop(context: Context) { context.stopService(Intent(context, CounterService::class.java)) }
+    }
+}
