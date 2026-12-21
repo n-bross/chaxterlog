@@ -36,6 +36,8 @@ export default defineSchema({
   // One document: Pfand per drink and the change money, the same on every device.
   kasseSettings: defineTable({ key: v.literal("main"), pfand: v.number(), float: v.number(), updatedAt: v.number(), updatedBy: v.string() }).index("by_key", ["key"]),
   // Public meal signups reachable via QR code (/essen) and managed by staff (/essen/verwalten).
+  // Music Assistant tokens handed to signed-in staff, so the music panel logs in by itself. One per ChaxterLog user.
+  musicTokens: defineTable({ userId: v.string(), token: v.string(), createdAt: v.number() }).index("by_user", ["userId"]),
   meals: defineTable({
     id: v.string(),
     date: v.string(),

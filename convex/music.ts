@@ -1,6 +1,27 @@
 import { ConvexError, v } from "convex/values";
-import { action } from "./_generated/server";
+import { action, internalMutation, internalQuery } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { requireActor } from "./auth";
+
+/** Calls the Music Assistant API with the server's token (a restricted MA user, never an admin). */
+async function callMusicAssistant(command: string, args: Record<string, unknown> = {}): Promise<{ base: string; result: unknown }> {
+  const base = process.env.MUSIC_ASSISTANT_URL?.replace(/\/+$/, "");
+  const token = process.env.MUSIC_ASSISTANT_TOKEN;
+  if (!base || !token) throw new ConvexError("Music Assistant ist auf dem Server nicht eingerichtet.");
+  let response: Response;
+  try {
+    response = await fetch(`${base}/api`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ command, message_id: command, args }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new ConvexError("Music Assistant ist gerade nicht erreichbar.");
+  }
+  if (!response.ok) throw new ConvexError("Music Assistant hat die Anfrage abgelehnt.");
+  return { base, result: await response.json().catch(() => null) };
+}
 
 /**
  * Guest link of the Music Assistant party (shown as a QR code in the settings).
@@ -11,24 +32,49 @@ export const partyUrl = action({
   returns: v.string(),
   handler: async (ctx) => {
     await requireActor(ctx);
-    const base = process.env.MUSIC_ASSISTANT_URL?.replace(/\/+$/, "");
-    const token = process.env.MUSIC_ASSISTANT_TOKEN;
-    if (!base || !token) throw new ConvexError("Music Assistant ist auf dem Server nicht eingerichtet.");
-    let response: Response;
-    try {
-      response = await fetch(`${base}/api`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify({ command: "party/url", message_id: "party-url", args: {} }),
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch {
-      throw new ConvexError("Music Assistant ist gerade nicht erreichbar.");
-    }
-    if (!response.ok) throw new ConvexError("Music Assistant hat den Party-Link nicht herausgegeben.");
-    const url: unknown = await response.json().catch(() => null);
+    const { result: url } = await callMusicAssistant("party/url");
     if (typeof url !== "string" || !/^https?:\/\/[^\s]+$/.test(url)) throw new ConvexError("Der Party-Modus ist in Music Assistant nicht aktiv.");
     if (!url.startsWith("https://")) throw new ConvexError("Music Assistant hat keine öffentliche Adresse. Der QR-Code ginge nur im WLAN.");
     return url;
+  },
+});
+
+export const tokenFor = internalQuery({
+  args: { userId: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { userId }) => (await ctx.db.query("musicTokens").withIndex("by_user", (q) => q.eq("userId", userId)).unique())?.token ?? null,
+});
+
+export const saveToken = internalMutation({
+  args: { userId: v.string(), token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, token }) => {
+    const old = await ctx.db.query("musicTokens").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
+    if (old) await ctx.db.patch(old._id, { token, createdAt: Date.now() });
+    else await ctx.db.insert("musicTokens", { userId, token, createdAt: Date.now() });
+    return null;
+  },
+});
+
+/**
+ * Music Assistant address with a sign-in token for the signed-in colleague, so the music panel
+ * needs no separate Music Assistant password. Each colleague gets an own token (named after
+ * them in Music Assistant), all for the restricted shared MA user.
+ */
+export const sessionUrl = action({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx): Promise<string> => {
+    const actor = await requireActor(ctx);
+    let token = await ctx.runQuery(internal.music.tokenFor, { userId: actor.id });
+    const base = process.env.MUSIC_ASSISTANT_URL?.replace(/\/+$/, "");
+    if (!token) {
+      const { result } = await callMusicAssistant("auth/token/create", { name: `ChaxterLog · ${actor.username}` });
+      if (typeof result !== "string" || result.length < 20) throw new ConvexError("Music Assistant hat keinen Zugang ausgestellt.");
+      token = result;
+      await ctx.runMutation(internal.music.saveToken, { userId: actor.id, token });
+    }
+    if (!base) throw new ConvexError("Music Assistant ist auf dem Server nicht eingerichtet.");
+    return `${base}/?code=${encodeURIComponent(token)}`;
   },
 });

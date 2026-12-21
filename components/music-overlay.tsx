@@ -1,6 +1,8 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAction, useConvexAuth } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { blockedAsMixedContent, MUSIC_SETTING_EVENT, MUSIC_TOGGLE_EVENT, MUSIC_URL_KEY, readMusicUrl } from "@/lib/music";
 
 /** Opens or closes the music panel from anywhere (the header button on the count screen). */
@@ -34,6 +36,22 @@ export default function MusicOverlay() {
   const [open, setOpen] = useState(false);
   const [started, setStarted] = useState(false);
   const [mixed, setMixed] = useState(false);
+  // Signed-in colleagues get Music Assistant with their own sign-in token, so no second password.
+  // Only used when the server's Music Assistant is the one this device points at.
+  const { isAuthenticated } = useConvexAuth();
+  const sessionUrl = useAction(api.music.sessionUrl);
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!started || !url || frameUrl) return;
+    let cancelled = false;
+    const fallback = () => { if (!cancelled) setFrameUrl(url); };
+    if (!isAuthenticated) { fallback(); return; }
+    sessionUrl({}).then((signed) => {
+      if (cancelled) return;
+      setFrameUrl(new URL(signed).origin === new URL(url).origin ? signed : url);
+    }, fallback);
+    return () => { cancelled = true; };
+  }, [started, url, frameUrl, isAuthenticated, sessionUrl]);
 
   useEffect(() => {
     const toggle = () => setOpen((value) => { if (!value) setStarted(true); return !value; });
@@ -43,6 +61,7 @@ export default function MusicOverlay() {
   useEffect(() => {
     if (url) setMixed(blockedAsMixedContent(location.protocol, url));
     else { setOpen(false); setStarted(false); }
+    setFrameUrl(null);
   }, [url]);
   useEffect(() => {
     if (!open) return;
@@ -72,8 +91,8 @@ export default function MusicOverlay() {
             <strong>Der Browser blockiert diese Adresse hier.</strong>
             <p>ChaxterLog läuft über HTTPS, Music Assistant unter {url} aber nur über HTTP. Music Assistant über HTTPS erreichbar machen (z. B. per Home-Assistant-Fernzugriff) oder „Im neuen Tab“ öffnen.</p>
           </div>
-        ) : started && (
-          <iframe className="music-frame" src={url} title="Music Assistant" allow="autoplay; encrypted-media; fullscreen; clipboard-write" />
+        ) : started && frameUrl && (
+          <iframe className="music-frame" src={frameUrl} title="Music Assistant" allow="autoplay; encrypted-media; fullscreen; clipboard-write" />
         )}
         <p className="music-panel-foot">Schließen lässt die Musik weiterlaufen. Wiedergabe auf dem Tablet: in Music Assistant den Browser-Player („Dieses Gerät“) wählen; die Bluetooth-Box wird in den Android-Einstellungen gekoppelt.</p>
       </aside>

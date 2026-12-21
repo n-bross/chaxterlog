@@ -37,8 +37,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body>
         <StagingEnvironment />
         <GermanValidation />
-        <ConvexProvider initialToken={token}>{children}</ConvexProvider>
-        <MusicOverlay />
+        <ConvexProvider initialToken={token}>{children}<MusicOverlay /></ConvexProvider>
         <AppUpdater />
       </body>
     </html>
