@@ -205,6 +205,11 @@ export default function MusicPanel({ active }: { active: boolean }) {
           <li>Einen Titel starten – der Ton kommt jetzt aus der Box.</li>
         </ol>
         <p>Kein Ton? Am Tablet oben die Lautstärke-Taste drücken und prüfen, dass die Box als Ausgabe gewählt ist. Lautstärke geht an der Box selbst und mit dem Regler hier oben.</p>
+        <p className="music-help-sub"><strong>Mehrere Boxen?</strong> Das Tablet verbindet sich von selbst mit einer – welche den Ton bekommt, wählst du am Tablet:</p>
+        <ul>
+          <li>Während die Musik läuft die Leiste von oben herunterziehen und in der Musik-Benachrichtigung auf das <strong>Lautsprecher-/Übertragen-Symbol</strong> tippen, dann die richtige Box wählen.</li>
+          <li>Oder unter <strong>Einstellungen → Verbundene Geräte</strong> die anderen Boxen auf <strong>„Trennen“</strong> setzen, damit das Tablet nur die gewünschte nimmt.</li>
+        </ul>
       </details>
     </div>
   );

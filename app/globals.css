@@ -2680,6 +2680,10 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 
 .music-help ol li { list-style: decimal; }
 .music-help ol li::marker { color: var(--petrol); font-weight: 700; }
 .music-help p { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+.music-help-sub { color: var(--ink-2) !important; font-size: 13px !important; }
+.music-help ul { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--ink-2); list-style: disc; }
+.music-help ul li { list-style: disc; }
+.music-help ul li::marker { color: var(--petrol); }
 
 /* Party QR (music settings) */
 .party-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
