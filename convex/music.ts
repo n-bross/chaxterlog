@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalMutation, internalQuery } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireActor } from "./auth";
 
@@ -52,6 +52,42 @@ export const saveToken = internalMutation({
     const old = await ctx.db.query("musicTokens").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
     if (old) await ctx.db.patch(old._id, { token, createdAt: Date.now() });
     else await ctx.db.insert("musicTokens", { userId, token, createdAt: Date.now() });
+    return null;
+  },
+});
+
+export const dropToken = internalMutation({
+  args: { userId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId }) => {
+    const row = await ctx.db.query("musicTokens").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
+    if (row) await ctx.db.delete(row._id);
+    return null;
+  },
+});
+
+/**
+ * Invalidates a colleague's Music Assistant access when their ChaxterLog account is blocked,
+ * reset or deleted: the local token row is dropped and the token is revoked inside Music Assistant,
+ * matched by its name "ChaxterLog · <username>". Best effort — never blocks the account action.
+ */
+export const revokeAccess = internalAction({
+  args: { userId: v.string(), username: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, username }) => {
+    await ctx.runMutation(internal.music.dropToken, { userId });
+    const base = process.env.MUSIC_ASSISTANT_URL?.replace(/\/+$/, "");
+    const token = process.env.MUSIC_ASSISTANT_TOKEN;
+    if (!base || !token) return null;
+    const api = async (command: string, args: Record<string, unknown> = {}) => {
+      try {
+        const r = await fetch(`${base}/api`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ command, message_id: command, args }), signal: AbortSignal.timeout(10_000) });
+        return r.ok ? await r.json().catch(() => null) : null;
+      } catch { return null; }
+    };
+    const me = await api("auth/me") as { user_id?: string } | null;
+    const tokens = await api("auth/tokens", me?.user_id ? { user_id: me.user_id } : {}) as Array<{ token_id?: string; name?: string }> | null;
+    for (const t of tokens ?? []) if (t?.token_id && t.name === `ChaxterLog · ${username}`) await api("auth/token/revoke", { token_id: t.token_id });
     return null;
   },
 });
