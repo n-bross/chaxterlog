@@ -22,6 +22,15 @@ async function addToDay(ctx: MutationCtx, day: string, row: { kasse: number; pfa
   else await ctx.db.insert("kasseDays", { day, ...delta });
 }
 
+/**
+ * What still has to come off the counted cash for the Pfandkasse transfers: `toPfand` is all that
+ * was moved today (it counts towards the Pfand), `pfandBefore` the part already moved when the
+ * cash was counted, which that count no longer contains.
+ */
+function countAdjust(closing: { toPfand?: number; pfandBefore?: number }) {
+  return (closing.toPfand ?? 0) - (closing.pfandBefore ?? 0);
+}
+
 export const settings = query({
   args: {},
   handler: async (ctx) => {
@@ -75,7 +84,11 @@ export const remove = mutation({
   },
 });
 
-/** Saves the evening count for today; a later count replaces an earlier one. */
+/**
+ * Saves the evening count for today; a later count replaces an earlier one. Money already moved
+ * to or from the Pfandkasse stays moved: it keeps counting towards the Pfand, and the new count
+ * (taken after the move) is not adjusted for it again.
+ */
 export const close = mutation({
   args: { counted: v.number() },
   handler: async (ctx, { counted }) => {
@@ -85,8 +98,9 @@ export const close = mutation({
     const { float } = await readSettings(ctx);
     const totals = await ctx.db.query("kasseDays").withIndex("by_day", (q) => q.eq("day", day)).unique();
     const booked = totals?.kasse ?? 0;
-    const doc = { day, counted, float, booked, difference: closingDifference(counted, float, booked).difference, createdAt: Date.now(), username: actor.username };
     const old = await ctx.db.query("kasseClosings").withIndex("by_day", (q) => q.eq("day", day)).unique();
+    const moved = old?.toPfand ?? 0;
+    const doc = { day, counted, float, booked, difference: closingDifference(counted, float, booked).difference, ...(moved ? { toPfand: moved, pfandBefore: moved } : {}), createdAt: Date.now(), username: actor.username };
     if (old) await ctx.db.replace(old._id, doc);
     else await ctx.db.insert("kasseClosings", doc);
     return null;
@@ -105,8 +119,7 @@ export const balance = mutation({
     const closing = await ctx.db.query("kasseClosings").withIndex("by_day", (q) => q.eq("day", day)).unique();
     if (!closing) throw new ConvexError("Bitte zuerst das Geld zählen.");
     const totals = await ctx.db.query("kasseDays").withIndex("by_day", (q) => q.eq("day", day)).unique();
-    const current = closing.toPfand ?? 0;
-    const toPfand = undo ? 0 : current + closingDifference(closing.counted, closing.float, totals?.kasse ?? 0, current).difference;
+    const toPfand = undo ? 0 : (closing.toPfand ?? 0) + closingDifference(closing.counted, closing.float, totals?.kasse ?? 0, countAdjust(closing)).difference;
     if (Math.abs(toPfand) > MAX_COUNTED) throw new ConvexError("Ungültiger Betrag.");
     await ctx.db.patch(closing._id, { toPfand });
     return null;
@@ -128,7 +141,7 @@ export const day = query({
       pfand: (totals?.pfand ?? 0) + (closing?.toPfand ?? 0),
       drinks: totals?.drinks ?? 0,
       // The difference follows bookings added or deleted after the count, so it is worked out again here.
-      closing: closing ? { counted: closing.counted, float: closing.float, toPfand: closing.toPfand ?? 0, difference: closingDifference(closing.counted, closing.float, totals?.kasse ?? 0, closing.toPfand ?? 0).difference, createdAt: closing.createdAt, username: closing.username } : null,
+      closing: closing ? { counted: closing.counted, float: closing.float, toPfand: closing.toPfand ?? 0, adjust: countAdjust(closing), difference: closingDifference(closing.counted, closing.float, totals?.kasse ?? 0, countAdjust(closing)).difference, createdAt: closing.createdAt, username: closing.username } : null,
       settings: await readSettings(ctx),
       truncated: rows.length === DAY_LIMIT,
     };
@@ -150,7 +163,7 @@ export const range = query({
       .map((key) => {
         const t = totals.get(key);
         const c = byDay.get(key);
-        return { day: key, kasse: t?.kasse ?? 0, pfand: (t?.pfand ?? 0) + (c?.toPfand ?? 0), drinks: t?.drinks ?? 0, bookings: t?.bookings ?? 0, counted: c?.counted ?? null, float: c?.float ?? null, difference: c ? closingDifference(c.counted, c.float, t?.kasse ?? 0, c.toPfand ?? 0).difference : null };
+        return { day: key, kasse: t?.kasse ?? 0, pfand: (t?.pfand ?? 0) + (c?.toPfand ?? 0), drinks: t?.drinks ?? 0, bookings: t?.bookings ?? 0, counted: c?.counted ?? null, float: c?.float ?? null, difference: c ? closingDifference(c.counted, c.float, t?.kasse ?? 0, countAdjust(c)).difference : null };
       })
       .filter((row) => row.bookings > 0 || row.counted !== null);
   },
