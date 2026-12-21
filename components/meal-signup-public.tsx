@@ -173,6 +173,13 @@ export default function MealSignupPublic() {
     });
   }
 
+  /** Clears contact drafts and closes the disclosure so a shared device never carries one child's contact data over to the next. */
+  function resetContactDraft(mealId: string) {
+    setDraftEmails((prev) => { const next = { ...prev }; delete next[mealId]; return next; });
+    setDraftPhones((prev) => { const next = { ...prev }; delete next[mealId]; return next; });
+    setContactOpenFor((prev) => ({ ...prev, [mealId]: false }));
+  }
+
   function currentDraft(mealId: string, isExtra: boolean): string {
     if (mealId in draftNames) return draftNames[mealId];
     return isExtra ? "" : rememberedName;
@@ -186,12 +193,13 @@ export default function MealSignupPublic() {
       return;
     }
 
-    const emailCheck = normalizeOptionalEmail(draftEmails[meal.id]);
+    const contactEnabled = !!contactOpenFor[meal.id];
+    const emailCheck = normalizeOptionalEmail(contactEnabled ? draftEmails[meal.id] : undefined);
     if (emailCheck.invalid) {
       setErrorByMeal((prev) => ({ ...prev, [meal.id]: "Bitte eine gültige E-Mail-Adresse eingeben oder das Feld leer lassen." }));
       return;
     }
-    const phoneCheck = normalizeOptionalPhone(draftPhones[meal.id]);
+    const phoneCheck = normalizeOptionalPhone(contactEnabled ? draftPhones[meal.id] : undefined);
     if (phoneCheck.invalid) {
       setErrorByMeal((prev) => ({ ...prev, [meal.id]: "Bitte eine gültige Telefonnummer eingeben oder das Feld leer lassen." }));
       return;
@@ -221,9 +229,7 @@ export default function MealSignupPublic() {
         setRememberedName(res.name);
       }
       setDraftNames((prev) => { const next = { ...prev }; delete next[meal.id]; return next; });
-      setDraftEmails((prev) => { const next = { ...prev }; delete next[meal.id]; return next; });
-      setDraftPhones((prev) => { const next = { ...prev }; delete next[meal.id]; return next; });
-      setContactOpenFor((prev) => ({ ...prev, [meal.id]: false }));
+      resetContactDraft(meal.id);
       setAddingExtraFor((prev) => ({ ...prev, [meal.id]: false }));
       setNoticeByMeal((prev) => ({ ...prev, [meal.id]: `${res.name} ist eingetragen.` }));
     } catch (err: unknown) {
@@ -304,6 +310,7 @@ export default function MealSignupPublic() {
                 className="meal-add-another"
                 onClick={() => {
                   setDraftNames((prev) => ({ ...prev, [meal.id]: "" }));
+                  resetContactDraft(meal.id);
                   setAddingExtraFor((prev) => ({ ...prev, [meal.id]: true }));
                   setErrorByMeal((prev) => ({ ...prev, [meal.id]: "" }));
                 }}
@@ -383,6 +390,8 @@ export default function MealSignupPublic() {
                 className="meal-cancel-extra"
                 disabled={busyKey !== null}
                 onClick={() => {
+                  setDraftNames((prev) => ({ ...prev, [meal.id]: "" }));
+                  resetContactDraft(meal.id);
                   setAddingExtraFor((prev) => ({ ...prev, [meal.id]: false }));
                   setErrorByMeal((prev) => ({ ...prev, [meal.id]: "" }));
                 }}
