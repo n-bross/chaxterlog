@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -122,10 +123,18 @@ class CounterService : Service() {
         setContentDescription(R.id.o15, "Ü15 plus eins, Stand ${state.o15}")
         setOnClickPendingIntent(R.id.u15, action(U15))
         setOnClickPendingIntent(R.id.o15, action(O15))
-        // The key stays in place, dimmed, so the counting buttons never move under a finger.
-        setProgressBar(R.id.undo_timer, UNDO_STEPS, state.undo?.step ?: UNDO_STEPS, false)
-        setContentDescription(R.id.undo, state.undo?.let { "${it.group.label} plus eins rückgängig machen" } ?: "Rückgängig, erst nach dem Zählen möglich")
-        setOnClickPendingIntent(R.id.undo, action(UNDO))
+        undo(state, Group.U15, R.id.u15_undo, R.id.u15_timer, R.id.u15_icon)
+        undo(state, Group.O15, R.id.o15_undo, R.id.o15_timer, R.id.o15_icon)
+    }
+
+    /** Undo lies over the end of the button just tapped, so nothing moves and counting on stays possible. */
+    private fun RemoteViews.undo(state: CounterState, group: Group, area: Int, timer: Int, icon: Int) {
+        val undo = state.undo?.takeIf { it.group == group }
+        setViewVisibility(area, if (undo == null) View.GONE else View.VISIBLE)
+        setProgressBar(timer, UNDO_STEPS, UNDO_STEPS - (undo?.step ?: UNDO_STEPS), false)
+        setInt(icon, "setImageAlpha", if (undo?.open == true) 255 else 90)
+        setContentDescription(area, "${group.label} plus eins rückgängig machen")
+        setOnClickPendingIntent(area, action(UNDO))
     }
 
     companion object {

@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="petrol">#007CA5</color>
-    <color name="petrol_deep">#00698C</color>
+    <color name="petrol_dark">#003F55</color>
     <color name="yellow">#FFFD24</color>
-    <color name="veil">#A6FFFFFF</color>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar" />
     <style name="CountLabel">
         <item name="android:layout_width">wrap_content</item>

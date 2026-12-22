@@ -37,7 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Runs the real service and notification against a server that only exists in this test. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], qualifiers = "xxhdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NotificationTest {
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -54,29 +54,32 @@ class NotificationTest {
     @After fun stop() { service.destroy(); Counter.disconnect(app) }
 
     @Test fun undoRunsDownInFourSeconds() {
-        assertEquals("nothing counted yet", UNDO_STEPS, veil())
+        assertEquals("nothing counted yet", View.GONE, area(R.id.u15_undo))
         tap("u15"); settle()
-        assertEquals(0, veil()); save("nach-dem-zaehlen")
+        assertEquals(UNDO_STEPS, left()); assertEquals(View.VISIBLE, area(R.id.u15_undo)); save("nach-dem-zaehlen")
+        assertEquals("only in the tapped button", View.GONE, area(R.id.o15_undo))
         pass(2_000)
-        assertTrue("half way: ${veil()}", veil() in 3..5); save("halb-abgelaufen")
+        assertTrue("half way: ${left()}", left() in 3..5); save("halb-abgelaufen")
         pass(2_300)
-        assertEquals(UNDO_STEPS, veil()); save("abgelaufen")
-        assertNull(Counter.state.value.undo)
+        assertEquals(0, left()); save("abgelaufen")
+        assertEquals("still catches a late tap", View.VISIBLE, area(R.id.u15_undo))
         tap("undo"); settle()
         assertEquals("a late tap does nothing", 0, sent("/undo").size)
+        pass(1_300)
+        assertNull(Counter.state.value.undo); assertEquals(View.GONE, area(R.id.u15_undo)); save("danach")
     }
 
     @Test fun undoTakesBackTheTappedGroupOnce() {
         tap("u15"); until { visits == 6 }
         tap("undo"); tap("undo"); until { visits == 5 }; settle()
         assertEquals(listOf("""/undo {"group":"u15"}"""), sent("/undo"))
-        assertEquals(UNDO_STEPS, veil())
+        assertEquals("a double tap must not reach the counting button", View.VISIBLE, area(R.id.u15_undo))
     }
 
     @Test fun everyTapRestartsTheTimer() {
         tap("u15"); settle(); pass(3_000)
         tap("u15"); settle(); pass(1_500)
-        assertTrue("runs again: ${veil()}", veil() in 2..4)
+        assertTrue("runs again: ${left()}", left() in 4..6)
         until { visits == 7 }
     }
 
@@ -100,7 +103,8 @@ class NotificationTest {
         val notification: Notification = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.lastOrNull() ?: shadowOf(service.get()).lastForegroundNotification
         return notification.bigContentView.apply(app, FrameLayout(app))
     }
-    private fun veil() = content().findViewById<ProgressBar>(R.id.undo_timer).progress
+    private fun left() = content().findViewById<ProgressBar>(R.id.u15_timer).progress
+    private fun area(id: Int) = content().findViewById<View>(id).visibility
 
     /** Pictures for looking at, in app/build/notification. */
     private fun save(name: String) {

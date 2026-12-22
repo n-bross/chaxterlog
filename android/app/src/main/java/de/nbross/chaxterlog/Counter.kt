@@ -25,12 +25,14 @@ enum class Group(val key: String, val label: String) { U15("u15", "U15"), O15("o
 
 data class Counts(val u15: Int, val o15: Int)
 
-/** The tap that can still be taken back; [step] runs from 0 to [UNDO_STEPS], then the offer ends. */
-data class Undo(val group: Group, val step: Int)
+/** Undo shown inside the button just tapped. [step] runs from 0 to [UNDO_STEPS]; from then on it only fades out. */
+data class Undo(val group: Group, val step: Int) { val open get() = step < UNDO_STEPS }
 
 // Same time as the undo key of the Kasse on the website.
 const val UNDO_MS = 4_000L
 const val UNDO_STEPS = 8
+// A late or double tap on undo must not land on the counting button beneath it.
+const val UNDO_FADE_MS = 1_000L
 
 data class CounterState(
     val counts: Counts? = null,
@@ -70,7 +72,7 @@ object Counter {
     }
 
     fun disconnect(context: Context) {
-        endUndo()
+        undoTimer?.cancel()
         prefs(context).edit { clear() }
         mutable.value = CounterState()
     }
@@ -99,7 +101,7 @@ object Counter {
     fun undo(context: Context) = undo(context, null)
 
     /** Takes back the last tap, only while its timer runs. */
-    fun undoTap(context: Context) { state.value.undo?.let { undo(context, it.group) } }
+    fun undoTap(context: Context) { state.value.undo?.takeIf { it.open }?.let { undo(context, it.group) } }
 
     private fun undo(context: Context, tapped: Group?) {
         val token = token(context) ?: return
@@ -122,12 +124,19 @@ object Counter {
                 mutable.update { it.copy(undo = Undo(group, step)) }
                 delay(UNDO_MS / UNDO_STEPS)
             }
-            mutable.update { it.copy(undo = null) }
+            fadeUndo(group)
         }
     }
 
     private fun endUndo() {
+        val undo = state.value.undo ?: return
         undoTimer?.cancel()
+        undoTimer = scope.launch { fadeUndo(undo.group) }
+    }
+
+    private suspend fun fadeUndo(group: Group) {
+        mutable.update { it.copy(undo = Undo(group, UNDO_STEPS)) }
+        delay(UNDO_FADE_MS)
         mutable.update { it.copy(undo = null) }
     }
 
