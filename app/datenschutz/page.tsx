@@ -142,8 +142,7 @@ export default function Page() {
         Tageszahlen, zusammen mit deinem persönlichen Zugangstoken. Der Token wird nur auf dem Handy gespeichert. Mit den
         Tageszahlen erhält die App den Benutzernamen und die Uhrzeit des letzten Klicks je Altersgruppe und zeigt sie den
         Mitarbeitern an, im Chaxter auch auf dem Sperrbildschirm. Für die Musiksteuerung überträgt die App außerdem die
-        Musiktasten und fragt das laufende Lied ab. Das Cover lädt dein Handy direkt vom Bildserver des Musikdienstes (z. B.
-        Apple); dabei wird deine IP-Adresse dorthin übertragen.
+        Musiktasten und fragt das laufende und die nächsten Lieder ab.
       </p>
       <p>
         <strong>Standort (freiwillig):</strong> Wenn du „Zähler auf dem Sperrbildschirm“ einrichtest, verwendet die App deinen Standort

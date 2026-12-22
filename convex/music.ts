@@ -268,6 +268,9 @@ export const removeItem = action({
   },
 });
 
+// As many as fit below the keys in an unfolded notification.
+const NEXT_SONGS = 5;
+
 /**
  * What the phone app shows on the lock screen. Without a device that plays, or with Music Assistant
  * out of reach, `available` is false and the app hides its controls.
@@ -275,13 +278,17 @@ export const removeItem = action({
  */
 export async function remoteStatus() {
   const queueId = partyPlayer();
-  const off = (text: string) => ({ available: false, playing: false, title: null, artist: null, image: null, position: 0, duration: null, volume: null, text });
-  let queue: Record<string, unknown> | null, player: Record<string, unknown> | null;
+  const off = (text: string) => ({ available: false, playing: false, title: null, artist: null, next: [], position: 0, duration: null, volume: null, text });
+  let queue: Record<string, unknown> | null, player: Record<string, unknown> | null, upcoming: unknown = [];
   try {
     [queue, player] = await Promise.all([
       callMusicAssistant("player_queues/get", { queue_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
       callMusicAssistant("players/get", { player_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
     ]);
+    // Read from the current song on: during an evening the queue grows far beyond one page.
+    if (queue?.available && typeof queue.current_index === "number") {
+      upcoming = (await callMusicAssistant("player_queues/items", { queue_id: queueId, limit: NEXT_SONGS, offset: queue.current_index + 1 })).result;
+    }
   } catch (error) {
     if (error instanceof ConvexError) return off(String(error.data));
     throw error;
@@ -294,7 +301,8 @@ export async function remoteStatus() {
   const noted = typeof queue.elapsed_time === "number" ? queue.elapsed_time : 0;
   const since = playing && typeof queue.elapsed_time_last_updated === "number" ? Math.max(0, Date.now() / 1000 - queue.elapsed_time_last_updated) : 0;
   return {
-    available: true, playing, title: item.name, artist: item.artist, image: item.image,
+    available: true, playing, title: item.name, artist: item.artist,
+    next: (Array.isArray(upcoming) ? upcoming : []).map(mapItem).map(({ name, artist }) => ({ title: name, artist })),
     position: Math.min(noted + since, duration ?? Infinity), duration,
     volume: typeof player?.volume_level === "number" ? player.volume_level : null,
     text: `${playing ? "Läuft" : "Pausiert"}: ${[item.artist, item.name].filter(Boolean).join(" – ")}`,

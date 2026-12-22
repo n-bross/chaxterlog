@@ -304,13 +304,14 @@ describe("Musik über die Handy-Schnittstelle", () => {
   const call = (t: T, token: string | null, body?: unknown) => t.fetch("/api/v1/music", { method: body === undefined ? "GET" : "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const song = { queue_item_id: "1", name: "Nucci - Crno Oko", duration: 132, media_item: { name: "Crno Oko", artists: [{ name: "Nucci" }] }, image: { path: "https://bild.invalid/a.jpg" } };
 
-  test("zeigt das laufende Lied mit fortgeschriebener Position", async () => {
+  test("zeigt das laufende Lied mit fortgeschriebener Position und die nächsten Lieder", async () => {
     const t = setup(), anna = await signIn(t, "anna");
     const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
-    musicAssistant({ "player_queues/get": { available: true, state: "playing", current_item: song, elapsed_time: 10, elapsed_time_last_updated: Date.now() / 1000 - 20 }, "players/get": { volume_level: 40 } });
+    const sent = musicAssistant({ "player_queues/items": [{ name: "Voyage - Tango", media_item: { name: "Tango", artists: [{ name: "Voyage" }] } }, { name: "Radio" }], "player_queues/get": { available: true, state: "playing", current_index: 70, current_item: song, elapsed_time: 10, elapsed_time_last_updated: Date.now() / 1000 - 20 }, "players/get": { volume_level: 40 } });
     const now = await (await call(t, token)).json();
-    expect(now).toMatchObject({ available: true, playing: true, title: "Crno Oko", artist: "Nucci", image: "https://bild.invalid/a.jpg", duration: 132, volume: 40, text: "Läuft: Nucci – Crno Oko" });
+    expect(now).toMatchObject({ available: true, playing: true, title: "Crno Oko", artist: "Nucci", next: [{ title: "Tango", artist: "Voyage" }, { title: "Radio", artist: "" }], duration: 132, volume: 40, text: "Läuft: Nucci – Crno Oko" });
     expect(now.position).toBeGreaterThanOrEqual(30); expect(now.position).toBeLessThan(35);
+    expect(sent.find((c) => c.command === "player_queues/items")?.args).toEqual({ queue_id: "party", limit: 5, offset: 71 });
   });
 
   test("ohne Abspielgerät oder Server ist nichts zu steuern", async () => {

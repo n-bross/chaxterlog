@@ -1,8 +1,6 @@
 package de.nbross.chaxterlog
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,10 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 enum class MusicKey(val id: String, val label: String, val icon: Int) {
     Quieter("quieter", "Leiser", R.drawable.ic_quieter),
@@ -31,9 +26,11 @@ enum class MusicKey(val id: String, val label: String, val icon: Int) {
 
 /** The song in the Chaxter. [position] belongs to the moment [at] on the phone's running clock. */
 data class Song(
-    val title: String, val artist: String, val image: String?, val playing: Boolean,
-    val position: Long, val duration: Long?, val volume: Int?, val at: Long, val cover: Bitmap? = null,
-    /** Shown for a moment instead of the artist: the new volume, or why a tap did nothing. */
+    val title: String, val artist: String, val playing: Boolean,
+    val position: Long, val duration: Long?, val volume: Int?, val at: Long,
+    /** The songs after this one, ready to show. */
+    val next: List<String> = emptyList(),
+    /** Shown for a moment: why a tap did nothing. */
     val note: String? = null,
 )
 
@@ -43,7 +40,6 @@ object Music {
     private const val NOTE_MS = 3_000L
     // The player needs a moment until it reports the new song.
     private const val SETTLE_MS = 1_500L
-    private const val COVER_PX = 400
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val requests = Mutex()
@@ -65,7 +61,6 @@ object Music {
                 val level = ((song.volume ?: return) + if (key == MusicKey.Louder) VOLUME_STEP else -VOLUME_STEP).coerceIn(0, 100)
                 taps++
                 mutable.value = song.copy(volume = level)
-                note("Lautstärke $level %")
                 // Quick taps add up; only the last one is sent.
                 volume?.cancel()
                 volume = scope.launch { delay(300); send(context, JSONObject().put("action", "volume").put("level", level)) }
@@ -95,24 +90,19 @@ object Music {
         // A server without music controls or a lost connection changes nothing on screen.
         val json = runCatching { Counter.request(token, "GET", "/music") }.getOrNull() ?: return
         if (tap != taps) return
-        val new = parse(json, SystemClock.elapsedRealtime())
-        val old = state.value
-        val cover = old?.cover?.takeIf { old.image == new?.image }
-        mutable.value = new?.copy(cover = cover, note = old?.note)
-        if (new?.image != null && cover == null) scope.launch {
-            val loaded = load(new.image) ?: return@launch
-            mutable.update { if (it?.image == new.image) it.copy(cover = loaded) else it }
-        }
+        mutable.value = parse(json, SystemClock.elapsedRealtime())?.copy(note = state.value?.note)
     }
+
+    fun label(title: String, artist: String) = if (artist.isEmpty()) title else "$title · $artist"
 
     fun parse(json: JSONObject, now: Long): Song? {
         if (!json.optBoolean("available") || json.isNull("title")) return null
         return Song(
             json.getString("title"), if (json.isNull("artist")) "" else json.getString("artist"),
-            if (json.isNull("image")) null else json.getString("image").takeIf { it.startsWith("https://") },
             json.optBoolean("playing"), (json.optDouble("position", 0.0) * 1000).toLong(),
             if (json.isNull("duration")) null else (json.getDouble("duration") * 1000).toLong(),
             if (json.isNull("volume")) null else json.getInt("volume"), now,
+            json.optJSONArray("next")?.let { list -> List(list.length()) { list.getJSONObject(it).run { label(getString("title"), optString("artist")) } } }.orEmpty(),
         )
     }
 
@@ -129,19 +119,5 @@ object Music {
         note?.cancel()
         mutable.update { it?.copy(note = text) }
         note = scope.launch { delay(NOTE_MS); mutable.update { it?.copy(note = null) } }
-    }
-
-    private suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            val bytes = try { connection.inputStream.use { it.readBytes() } } finally { connection.disconnect() }
-            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
-            var shrink = 1
-            while (minOf(size.outWidth, size.outHeight) / (shrink * 2) >= COVER_PX) shrink *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = shrink })
-        }.getOrNull()
     }
 }
