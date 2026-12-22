@@ -194,7 +194,11 @@ private fun Counting(visible: Boolean) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("${group.label} +1", fontSize = 18.sp)
                 Text(value, color = Yellow, fontSize = 52.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                if (last != null) Text("${last.name} · ${last.time}", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Separate, so a long name never cuts off the time.
+                if (last != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(last.name, Modifier.weight(1f, fill = false), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(last.time, fontSize = 13.sp, maxLines = 1)
+                }
             }
         }
     }
