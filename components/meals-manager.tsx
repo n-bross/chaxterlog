@@ -184,7 +184,7 @@ function MealSignupList({ meal }: { meal: StaffMeal }) {
                 <span className="meal-signup-name">{item.name}</span>
                 {(item.email || item.phone) && (
                   <span className="meal-signup-contacts">
-                    {item.email && <a href={`mailto:${item.email}`}>{item.email}</a>}
+                    {item.email && <a href={`mailto:${encodeURIComponent(item.email)}`}>{item.email}</a>}
                     {item.phone && <a href={`tel:${item.phone.replace(/\s+/g, "")}`}>{item.phone}</a>}
                     {item.notifiedAt && <span className="status-pill active">Benachrichtigt</span>}
                   </span>

@@ -99,4 +99,33 @@ describe("Getränkekasse", () => {
     expect(day.closing).toMatchObject({ toPfand: 0, difference: 150 });
     expect(day.pfand).toBe(50);
   });
+
+  test("Neu zählen nach dem Ausgleich behält die Pfandkassen-Umbuchung", async () => {
+    const t = setup();
+    const staff = await signIn(t, "kasse-recount");
+    // 50 € change money, 10 € booked; 70 € counted is 10 € too much.
+    await staff.mutation(api.kasse.book, { id: crypto.randomUUID(), all: 0, water: 0, extra: 1000 });
+    await staff.mutation(api.kasse.close, { counted: 7000 });
+    await staff.mutation(api.kasse.balance, {});
+    let day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ toPfand: 1000, adjust: 1000, difference: 0 });
+    expect(day.pfand).toBe(1000);
+
+    // The 10 € are now in the Pfandkasse; the recount (60 €) matches and the transfer stays.
+    await staff.mutation(api.kasse.close, { counted: 6000 });
+    day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ counted: 6000, toPfand: 1000, adjust: 0, difference: 0 });
+    expect(day.pfand).toBe(1000);
+    expect(await staff.query(api.kasse.range, { from: dayKey(), to: dayKey() })).toMatchObject([{ pfand: 1000, difference: 0 }]);
+    // Balancing again moves nothing more.
+    await staff.mutation(api.kasse.balance, {});
+    day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ toPfand: 1000, difference: 0 });
+
+    // Taking it back puts the 10 € into the till again on top of the 60 € counted: 10 € too much again.
+    await staff.mutation(api.kasse.balance, { undo: true });
+    day = await staff.query(api.kasse.day, { day: dayKey() });
+    expect(day.closing).toMatchObject({ toPfand: 0, difference: 1000 });
+    expect(day.pfand).toBe(0);
+  });
 });

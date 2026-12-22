@@ -17,12 +17,15 @@ type Tap = { id: number; key: string; x: number; y: number; label: string };
 const EMPTY: Cart = { all: 0, water: 0, extras: [], given: 0 };
 
 type Booked = { id: string; total: number; at: number };
+/** A sale whose send failed: kept with its id, so sending it again can never book it twice. */
+type Failed = { id: string; total: number; args: { id: string; all: number; water: number; extra?: number; given?: number } };
 
 export default function KassePanel() {
   const { isAuthenticated } = useConvexAuth();
   const [day, setDay] = useState(() => dayKey());
   const [cart, setCart] = useState<Cart>(EMPTY);
   const [booked, setBooked] = useState<Booked | null>(null);
+  const [failed, setFailed] = useState<Failed[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -107,7 +110,7 @@ export default function KassePanel() {
     const saleExtra = extraTotal(sale);
     const id = createId();
     const amount = split({ ...sale, extra: saleExtra }, pfandEach).total;
-    // The till clears at once so the next customer can start; a failed send brings the receipt back.
+    // The till clears at once so the next customer can start; a failed send is kept below to send again.
     setCart(EMPTY);
     setGivenOpen(false);
     setError(null);
@@ -115,12 +118,17 @@ export default function KassePanel() {
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setBooked(null), UNDO_MS);
     setStatus(`Gebucht: ${euro(amount)}.`);
+    await send({ id, total: amount, args: { id, all: sale.all, water: sale.water, ...(saleExtra ? { extra: saleExtra } : {}), ...(sale.given ? { given: sale.given } : {}) } });
+  }
+
+  async function send(sale: Failed) {
+    setFailed((list) => list.filter((f) => f.id !== sale.id));
     try {
-      await convex.mutation(api.kasse.book, { id, all: sale.all, water: sale.water, ...(saleExtra ? { extra: saleExtra } : {}), ...(sale.given ? { given: sale.given } : {}) });
+      await convex.mutation(api.kasse.book, sale.args);
     } catch (err) {
-      setBooked((current) => (current?.id === id ? null : current));
-      setCart((current) => (current.all + current.water + current.extras.length + current.given ? current : sale));
-      setError(errorMessage(err, "Buchung nicht gespeichert. Bitte erneut buchen."));
+      setBooked((current) => (current?.id === sale.id ? null : current));
+      setFailed((list) => [...list.filter((f) => f.id !== sale.id), sale]);
+      setError(errorMessage(err, "Buchung nicht gespeichert."));
     }
   }
 
@@ -265,6 +273,13 @@ export default function KassePanel() {
           )}
         </div>
         {error && <p role="alert" className="kasse-error">{error}</p>}
+        {failed.map((sale) => (
+          <p key={sale.id} className="kasse-error">
+            Nicht gespeichert: {euro(sale.total)}
+            {" "}<button type="button" className="kasse-closing-undo" onClick={() => { setError(null); void send(sale); }}>Erneut senden</button>
+            <button type="button" className="kasse-closing-undo" onClick={() => setFailed((list) => list.filter((f) => f.id !== sale.id))}>Verwerfen</button>
+          </p>
+        ))}
       </div>
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">{status}</div>
@@ -362,7 +377,7 @@ function KasseClosing({ today, onAddBooking }: { today: Today; onAddBooking: () 
       {saved && (
         <div className="kasse-closing-saved" data-tone={tone(saved.difference)}>
           <strong>{diffText(saved.difference)}</strong>
-          <span>Gezählt {euro(saved.counted)} − {euro(saved.float)} Wechselgeld{saved.toPfand !== 0 && <> {saved.toPfand > 0 ? "−" : "+"} {euro(Math.abs(saved.toPfand))} Ausgleich</>} = {euro(saved.counted - saved.float - saved.toPfand)} · gebucht {euro(today.kasse)}</span>
+          <span>Gezählt {euro(saved.counted)} − {euro(saved.float)} Wechselgeld{saved.adjust !== 0 && <> {saved.adjust > 0 ? "−" : "+"} {euro(Math.abs(saved.adjust))} Ausgleich</>} = {euro(saved.counted - saved.float - saved.adjust)} · gebucht {euro(today.kasse)}</span>
           <span className="muted">{new Date(saved.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} · {saved.username}</span>
         </div>
       )}
