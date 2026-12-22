@@ -267,3 +267,46 @@ export const removeItem = action({
     return null;
   },
 });
+
+/**
+ * What the phone app shows on the lock screen. Without a device that plays, or with Music Assistant
+ * out of reach, `available` is false and the app hides its controls.
+ * Callers must have checked the personal API token (see convex/http.ts).
+ */
+export async function remoteStatus() {
+  const queueId = partyPlayer();
+  const off = (text: string) => ({ available: false, playing: false, title: null, artist: null, image: null, position: 0, duration: null, volume: null, text });
+  let queue: Record<string, unknown> | null, player: Record<string, unknown> | null;
+  try {
+    [queue, player] = await Promise.all([
+      callMusicAssistant("player_queues/get", { queue_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
+      callMusicAssistant("players/get", { player_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
+    ]);
+  } catch (error) {
+    if (error instanceof ConvexError) return off(String(error.data));
+    throw error;
+  }
+  const current = queue?.current_item as Record<string, unknown> | null | undefined;
+  if (!queue?.available || !current) return off("Gerade läuft keine Musik.");
+  const item = mapItem(current), playing = queue.state === "playing";
+  const duration = typeof current.duration === "number" ? current.duration : null;
+  // Music Assistant notes the position only now and then, together with the time of that note.
+  const noted = typeof queue.elapsed_time === "number" ? queue.elapsed_time : 0;
+  const since = playing && typeof queue.elapsed_time_last_updated === "number" ? Math.max(0, Date.now() / 1000 - queue.elapsed_time_last_updated) : 0;
+  return {
+    available: true, playing, title: item.name, artist: item.artist, image: item.image,
+    position: Math.min(noted + since, duration ?? Infinity), duration,
+    volume: typeof player?.volume_level === "number" ? player.volume_level : null,
+    text: `${playing ? "Läuft" : "Pausiert"}: ${[item.artist, item.name].filter(Boolean).join(" – ")}`,
+  };
+}
+
+// Play and pause instead of a toggle: with several phones, a toggle on an outdated screen does the opposite.
+export const REMOTE_ACTIONS = ["play", "pause", "next", "previous"] as const;
+export type RemoteCommand = { action: typeof REMOTE_ACTIONS[number] } | { action: "volume"; level: number };
+
+/** Steers the party player for the phone app; same token rule as remoteStatus. */
+export async function remoteCommand(command: RemoteCommand) {
+  if (command.action === "volume") await callMusicAssistant("players/cmd/volume_set", { player_id: partyPlayer(), volume_level: command.level });
+  else await callMusicAssistant(`player_queues/${command.action}`, { queue_id: partyPlayer() });
+}

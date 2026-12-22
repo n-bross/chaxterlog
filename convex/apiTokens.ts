@@ -83,6 +83,9 @@ export const today = internalQuery({ args: { tokenHash: v.string(), date: v.stri
   return { ...result, text: summary(result) };
 } });
 
+// For endpoints that touch no visitor data, like the music controls.
+export const valid = internalQuery({ args: { tokenHash: v.string() }, returns: v.boolean(), handler: async (ctx, { tokenHash }) => await tokenActor(ctx, tokenHash) !== null });
+
 export const count = internalMutation({ args: { tokenHash: v.string(), group, id: v.optional(v.string()) }, handler: async (ctx, args) => {
   const found = await tokenActor(ctx, args.tokenHash);
   if (!found) return null;

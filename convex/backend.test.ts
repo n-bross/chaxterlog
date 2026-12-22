@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { ConvexError } from "convex/values";
 import { api, components, internal } from "./_generated/api";
 import schema from "./schema";
@@ -285,5 +285,65 @@ describe("Events", () => {
     await expect(staff.as.mutation(api.events.save, { events: [{ id: event.id, date: day, title: "Herbstfest 2" }] })).rejects.toThrow("gelöscht");
     await expect(staff.as.mutation(api.events.save, { events: [{ id: "", date: day, title: "Leer" }] })).rejects.toThrow("gelöscht");
     expect((await staff.as.query(api.events.list, { paginationOpts: { cursor: null, numItems: 10 } })).page).toEqual([]);
+  });
+});
+
+describe("Musik über die Handy-Schnittstelle", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  // Stands in for Music Assistant and records what it was asked to do.
+  function musicAssistant(answers: Record<string, unknown>) {
+    const sent: Array<{ command: string; args: Record<string, unknown> }> = [];
+    vi.stubEnv("MUSIC_ASSISTANT_URL", "https://musik.invalid"); vi.stubEnv("MUSIC_ASSISTANT_TOKEN", "geheim"); vi.stubEnv("MUSIC_PARTY_PLAYER_ID", "party");
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      const { command, args } = JSON.parse(init.body); sent.push({ command, args });
+      return Response.json(answers[command] ?? null);
+    });
+    return sent;
+  }
+  const call = (t: T, token: string | null, body?: unknown) => t.fetch("/api/v1/music", { method: body === undefined ? "GET" : "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const song = { queue_item_id: "1", name: "Nucci - Crno Oko", duration: 132, media_item: { name: "Crno Oko", artists: [{ name: "Nucci" }] }, image: { path: "https://bild.invalid/a.jpg" } };
+
+  test("zeigt das laufende Lied mit fortgeschriebener Position", async () => {
+    const t = setup(), anna = await signIn(t, "anna");
+    const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
+    musicAssistant({ "player_queues/get": { available: true, state: "playing", current_item: song, elapsed_time: 10, elapsed_time_last_updated: Date.now() / 1000 - 20 }, "players/get": { volume_level: 40 } });
+    const now = await (await call(t, token)).json();
+    expect(now).toMatchObject({ available: true, playing: true, title: "Crno Oko", artist: "Nucci", image: "https://bild.invalid/a.jpg", duration: 132, volume: 40, text: "Läuft: Nucci – Crno Oko" });
+    expect(now.position).toBeGreaterThanOrEqual(30); expect(now.position).toBeLessThan(35);
+  });
+
+  test("ohne Abspielgerät oder Server ist nichts zu steuern", async () => {
+    const t = setup(), anna = await signIn(t, "anna");
+    const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
+    musicAssistant({ "player_queues/get": { available: false, state: "idle", current_item: song } });
+    expect(await (await call(t, token)).json()).toMatchObject({ available: false, title: null });
+    vi.stubGlobal("fetch", async () => { throw new Error("offline"); });
+    const off = await call(t, token);
+    expect(off.status).toBe(200); expect((await off.json()).available).toBe(false);
+  });
+
+  test("steuert nur den Party-Player und prüft jede Eingabe", async () => {
+    const t = setup(), anna = await signIn(t, "anna");
+    const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
+    const sent = musicAssistant({});
+    for (const action of ["play", "pause", "next", "previous"]) expect((await call(t, token, { action })).status).toBe(200);
+    expect((await call(t, token, { action: "volume", level: 35 })).status).toBe(200);
+    expect(sent).toEqual([...["play", "pause", "next", "previous"].map((action) => ({ command: `player_queues/${action}`, args: { queue_id: "party" } })), { command: "players/cmd/volume_set", args: { player_id: "party", volume_level: 35 } }]);
+    for (const body of [{}, { action: "clear" }, { action: "volume" }, { action: "volume", level: 101 }, { action: "volume", level: "50" }, { action: "volume", level: 1.5 }]) expect((await call(t, token, body)).status).toBe(400);
+    expect(sent).toHaveLength(5);
+  });
+
+  test("kein Zugriff ohne gültigen Token", async () => {
+    const t = setup(), anna = await signIn(t, "anna");
+    const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
+    const sent = musicAssistant({});
+    const [listed] = await anna.as.query(api.apiTokens.list, {});
+    await anna.as.mutation(api.apiTokens.revoke, { id: listed.id });
+    for (const wrong of [null, `chx_${"0".repeat(64)}`, token]) {
+      expect((await call(t, wrong)).status).toBe(401);
+      expect((await call(t, wrong, { action: "next" })).status).toBe(401);
+    }
+    expect(sent).toHaveLength(0);
   });
 });

@@ -45,7 +45,7 @@ class NotificationTest {
 
     @Before fun start() {
         installServer
-        requests.clear(); visits = 5; reject = false
+        requests.clear(); visits = 5; reject = false; music = SONG
         Counter.prefs(app).edit { putString("token", "chx_" + "a".repeat(64)) }
         service = Robolectric.buildService(CounterService::class.java, Intent()).create()
         until { Counter.state.value.counts?.u15 == 5 }
@@ -108,6 +108,36 @@ class NotificationTest {
         assertEquals("must not take back an earlier visitor", 0, sent("/undo").size)
     }
 
+    @Test fun theMusicKeysSteerTheChaxter() {
+        until { Music.state.value != null }; settle()
+        assertEquals(listOf("Crno Oko", "Nucci"), listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT).map { player()!!.extras.getString(it) })
+        assertEquals(listOf("Vorheriges Lied", "Pause", "Nächstes Lied", "Leiser", "Lauter"), player()!!.actions.map { it.title.toString() })
+        tap("pause"); settle()
+        assertEquals("shown at once", "Abspielen", player()!!.actions[1].title.toString())
+        tap("next"); until { sent("/music {").size == 2 }
+        assertEquals(listOf("""/music {"action":"pause"}""", """/music {"action":"next"}"""), sent("/music {"))
+    }
+
+    @Test fun quickVolumeTapsAreSentOnce() {
+        until { Music.state.value != null }
+        repeat(3) { tap("louder") }; settle()
+        assertEquals("Lautstärke 55 %", player()!!.extras.getString(Notification.EXTRA_TEXT))
+        pass(300); until { sent("/music {").isNotEmpty() }; settle()
+        assertEquals(1, sent("/music {").size)
+        assertTrue(sent("/music {").single().let { "\"volume\"" in it && "55" in it })
+        pass(3_000); settle()
+        assertEquals("Nucci", player()!!.extras.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test fun withoutAPlayerOnlyTheCounterIsShown() {
+        until { Music.state.value != null }; settle()
+        music = """{"available":false,"title":null}"""
+        pass(10_000); until { Music.state.value == null }; settle()
+        assertEquals(null, player())
+        assertEquals("5", content().findViewById<TextView>(R.id.u15_value).text.toString())
+    }
+
+    private fun player(): Notification? = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(2)
     private fun tap(action: String) { service.get().onStartCommand(Intent().setAction(action), 0, 0) }
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
     private fun settle() { Thread.sleep(100); pass(260) }
@@ -118,7 +148,7 @@ class NotificationTest {
     private fun sent(path: String) = requests.filter { it.startsWith(path) }
 
     private fun content(): View {
-        val notification: Notification = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.lastOrNull() ?: shadowOf(service.get()).lastForegroundNotification
+        val notification: Notification = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(1) ?: shadowOf(service.get()).lastForegroundNotification
         return notification.bigContentView.apply(app, FrameLayout(app))
     }
     private fun left() = content().findViewById<ProgressBar>(R.id.u15_timer).progress
@@ -139,6 +169,8 @@ class NotificationTest {
         val requests = CopyOnWriteArrayList<String>()
         @Volatile var visits = 5
         @Volatile var reject = false
+        const val SONG = """{"available":true,"playing":true,"title":"Crno Oko","artist":"Nucci","image":null,"position":30.5,"duration":132,"volume":40}"""
+        @Volatile var music = SONG
 
         // The JVM accepts this only once.
         val installServer by lazy {
@@ -151,7 +183,8 @@ class NotificationTest {
         private val result by lazy {
             val path = url.path.substringAfter("/v1")
             requests += "$path $body"
-            if (path == "/visit" && reject) { Thread.sleep(300); 400 to """{"text":"abgelehnt"}""" }
+            if (path == "/music") 200 to (if (body.size() > 0) """{"text":"Erledigt."}""" else music)
+            else if (path == "/visit" && reject) { Thread.sleep(300); 400 to """{"text":"abgelehnt"}""" }
             else {
                 if (path == "/visit") visits++ else if (path == "/undo") visits--
                 200 to """{"u15":$visits,"o15":123,"last":{"u15":{"name":"Nico","at":"2026-12-22T17:32:00.000Z"},"o15":{"name":"Annalena-Sophie","at":"2026-12-22T17:30:00.000Z"}}}"""

@@ -85,6 +85,7 @@ object Counter {
         tapping.clear()
         prefs(context).edit { clear() }
         mutable.value = CounterState()
+        Music.clear()
     }
 
     fun count(context: Context, group: Group) {
@@ -190,7 +191,9 @@ object Counter {
         return block()
     }
 
-    private suspend fun call(token: String, method: String, path: String, body: String? = null): Counts = withContext(Dispatchers.IO) {
+    private suspend fun call(token: String, method: String, path: String, body: String? = null) = counts(request(token, method, path, body))
+
+    suspend fun request(token: String, method: String, path: String, body: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val connection = URL(BuildConfig.API + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
@@ -204,15 +207,21 @@ object Counter {
             }
             val status = connection.responseCode
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            parse(status, text)
+            answer(status, text)
         } finally { connection.disconnect() }
     }
 
-    fun parse(status: Int, text: String): Counts {
+    fun parse(status: Int, text: String) = counts(answer(status, text))
+
+    private fun answer(status: Int, text: String): JSONObject {
         // A Wi-Fi login page answers with HTML; treat it like a missing connection, never as zero visitors.
         val json = runCatching { JSONObject(text) }.getOrNull() ?: throw IOException("Unexpected answer")
         if (status == 401) throw ApiException(status, "Zugang ungültig. Bitte in der App neu verbinden.")
         if (status >= 400) throw ApiException(status, json.optString("text", "Fehler $status"))
+        return json
+    }
+
+    private fun counts(json: JSONObject): Counts {
         if (!json.has("u15") || !json.has("o15")) throw IOException("Unexpected answer")
         return Counts(json.getInt("u15"), json.getInt("o15"), last(json, "u15"), last(json, "o15"))
     }

@@ -4,6 +4,7 @@ import { httpAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { authComponent, createAuth } from "./auth";
 import { sha256 } from "./apiTokens";
+import { REMOTE_ACTIONS, remoteCommand, remoteStatus } from "./music";
 import { dayKey } from "../lib/tracking";
 const http = httpRouter();
 authComponent.registerRoutes(http, createAuth);
@@ -86,6 +87,29 @@ http.route({ path: "/api/v1/undo", method: "POST", handler: handle(async (ctx, r
   if (group === null) return fail(request, 400, "Gruppe muss \"u15\" oder \"o15\" sein.");
   const result = await ctx.runMutation(internal.apiTokens.undo, { tokenHash: hash, ...(group ? { group } : {}) });
   return result ? reply(request, 200, result) : unauthorized(request);
+}) });
+
+http.route({ path: "/api/v1/music", method: "GET", handler: handle(async (ctx, request) => {
+  const hash = await tokenHash(request, false);
+  if (!hash || !await ctx.runQuery(internal.apiTokens.valid, { tokenHash: hash })) return unauthorized(request);
+  return reply(request, 200, await remoteStatus());
+}) });
+
+http.route({ path: "/api/v1/music", method: "POST", handler: handle(async (ctx, request) => {
+  const hash = await tokenHash(request, false);
+  if (!hash || !await ctx.runQuery(internal.apiTokens.valid, { tokenHash: hash })) return unauthorized(request);
+  const body = await readBody(request);
+  if (!body) return fail(request, 400, "Ungültiger JSON-Inhalt.");
+  if (body.action === "volume") {
+    const level = body.level;
+    if (typeof level !== "number" || !Number.isInteger(level) || level < 0 || level > 100) return fail(request, 400, "Lautstärke als ganze Zahl von 0 bis 100 angeben.");
+    await remoteCommand({ action: "volume", level });
+    return reply(request, 200, { text: `Lautstärke ${level} %` });
+  }
+  const action = REMOTE_ACTIONS.find((known) => known === body.action);
+  if (!action) return fail(request, 400, "Aktion fehlt: play, pause, next, previous oder volume angeben.");
+  await remoteCommand({ action });
+  return reply(request, 200, { text: "Erledigt." });
 }) });
 
 export default http;

@@ -141,7 +141,9 @@ export default function Page() {
         Die ChaxterLog-App für Android überträgt an unseren Server nur Zählklicks, Rückgängig-Klicks und die Abfrage der
         Tageszahlen, zusammen mit deinem persönlichen Zugangstoken. Der Token wird nur auf dem Handy gespeichert. Mit den
         Tageszahlen erhält die App den Benutzernamen und die Uhrzeit des letzten Klicks je Altersgruppe und zeigt sie den
-        Mitarbeitern an, im Chaxter auch auf dem Sperrbildschirm.
+        Mitarbeitern an, im Chaxter auch auf dem Sperrbildschirm. Für die Musiksteuerung überträgt die App außerdem die
+        Musiktasten und fragt das laufende Lied ab. Das Cover lädt dein Handy direkt vom Bildserver des Musikdienstes (z. B.
+        Apple); dabei wird deine IP-Adresse dorthin übertragen.
       </p>
       <p>
         <strong>Standort (freiwillig):</strong> Wenn du „Zähler auf dem Sperrbildschirm“ einrichtest, verwendet die App deinen Standort

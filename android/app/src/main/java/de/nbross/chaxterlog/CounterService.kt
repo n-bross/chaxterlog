@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 class CounterService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var polling: Job? = null
+    private val music by lazy { MusicControls(this) }
     private var startedAt = 0L
     // Totals only matter while someone can see them, so nothing runs while the screen is off.
     private val screen = object : BroadcastReceiver() {
@@ -53,6 +54,7 @@ class CounterService : Service() {
         running.value = true
         // Android drops updates that come too fast; the pause merges them, and the latest state always follows.
         scope.launch { Counter.state.collect { show(); delay(250) } }
+        scope.launch { Music.state.collect { music.show(it); delay(250) } }
         ContextCompat.registerReceiver(this, screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (getSystemService(PowerManager::class.java).isInteractive) poll()
     }
@@ -66,6 +68,7 @@ class CounterService : Service() {
             O15 -> Counter.count(this, Group.O15)
             UNDO_U15 -> Counter.undoTaps(this, Group.U15)
             UNDO_O15 -> Counter.undoTaps(this, Group.O15)
+            else -> MusicKey.entries.find { it.id == intent?.action }?.let { Music.press(this, it) }
         }
         if (Counter.token(this) == null) stopSelf()
         return START_STICKY
@@ -75,6 +78,8 @@ class CounterService : Service() {
         running.value = false
         unregisterReceiver(screen)
         scope.cancel()
+        music.close()
+        Music.clear()
         super.onDestroy()
     }
 
@@ -83,6 +88,7 @@ class CounterService : Service() {
     private fun poll() {
         polling?.cancel()
         polling = scope.launch {
+            launch { while (true) { Music.refresh(this@CounterService); delay(Music.nextLook(POLL_MS)) } }
             while (true) {
                 // Safety net when the departure was never noticed.
                 if (SystemClock.elapsedRealtime() - startedAt > MAX_MS) return@launch stopSelf()
@@ -97,7 +103,7 @@ class CounterService : Service() {
         ServiceCompat.startForeground(this, ID, notification(Counter.state.value), type)
     }
 
-    private fun action(name: String) = PendingIntent.getForegroundService(this, 0, Intent(this, CounterService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+    private fun action(name: String) = action(this, name)
 
     private fun notification(state: CounterState): Notification {
         return NotificationCompat.Builder(this, CHANNEL)
@@ -160,6 +166,7 @@ class CounterService : Service() {
         private const val MAX_MS = 14 * 60 * 60 * 1000L
         val running = MutableStateFlow(false)
 
+        fun action(context: Context, name: String): PendingIntent = PendingIntent.getForegroundService(context, 0, Intent(context, CounterService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, CounterService::class.java).setAction(SHOW))
         fun stop(context: Context) { context.stopService(Intent(context, CounterService::class.java)) }
     }
