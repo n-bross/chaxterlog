@@ -1,16 +1,17 @@
 # ChaxterLog für Android
 
-Kleine App im Ordner `android/`: Der Zähler steht als dauerhafte Mitteilung auf dem Sperrbildschirm und in der Mitteilungsleiste, mit **↶**, **+ U15** und **+ Ü15**. Sie zählt über dieselbe Schnittstelle wie die Kurzbefehle (siehe [kurzbefehle.md](kurzbefehle.md)).
+Kleine App im Ordner `android/`: Im Chaxter steht der Zähler als Mitteilung auf dem Sperrbildschirm und in der Mitteilungsleiste, woanders ist er ausgeblendet. Er hat die Knöpfe **↶**, **+ U15** und **+ Ü15**. Sie zählt über dieselbe Schnittstelle wie die Kurzbefehle (siehe [kurzbefehle.md](kurzbefehle.md)).
 
 ## Einrichten auf dem Handy
 
 1. App installieren (Play Store oder APK-Datei) und öffnen.
 2. **ChaxterLog öffnen** → Konto → Handy-Widget & Kurzbefehle → Token erstellen → **In ChaxterLog-App übernehmen**. Alternativ den Token kopieren und in der App einfügen.
-3. **Zähler als Mitteilung** einschalten und Mitteilungen erlauben.
-4. Optional, während man im Chaxter ist: **Ich bin gerade im Chaxter** antippen und den Standort „Genau“ und „Immer zulassen“. Danach erscheint der Zähler bei Ankunft von selbst und verschwindet beim Gehen.
+3. Im Chaxter: **Ich bin gerade im Chaxter** antippen, Mitteilungen erlauben und den Standort „Genau“ und „Immer zulassen“. Danach erscheint der Zähler bei Ankunft von selbst und verschwindet beim Gehen.
 
 ## Gut zu wissen
 
+- **↶** ist nach jedem Zählen 4 Sekunden aktiv und läuft sichtbar ab, wie in der Kasse. Danach ist der Knopf blass und tut nichts. Spätere Korrekturen gehen in der App über **Rückgängig**.
+- Fehlt der Zähler im Chaxter oder steht er zu Hause noch da: App öffnen. Sie prüft dann den Ort neu.
 - Android meldet Ankunft und Gehen gebündelt, um Akku zu sparen. Das dauert meist wenige Minuten.
 - Der gespeicherte Ort (Umkreis 150 m) bleibt auf dem Handy. An den Server gehen nur Zählklicks, Rückgängig und die Abfrage der Tageszahlen.
 - Neue Zahlen von Kollegen erscheinen nach höchstens 10 Sekunden. Bei ausgeschaltetem Bildschirm fragt die App nichts ab.

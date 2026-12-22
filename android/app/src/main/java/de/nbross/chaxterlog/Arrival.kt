@@ -47,14 +47,17 @@ object Arrival {
             .addOnSuccessListener { here ->
                 if (here == null || here.accuracy > 100) return@addOnSuccessListener done("Standort zu ungenau. Bitte am Fenster oder draußen vor der Tür noch einmal versuchen.")
                 Counter.prefs(context).edit { putString("latitude", here.latitude.toString()); putString("longitude", here.longitude.toString()) }
-                register(context, startIfInside = true) { error -> if (error != null) forget(context); done(error) }
+                register(context) { error -> if (error != null) forget(context); done(error) }
             }
             .addOnFailureListener { done("Standort nicht verfügbar. Bitte den Standort am Handy einschalten.") }
     }
 
-    /** Android forgets geofences on restart, on app updates and when location is switched off. */
+    /**
+     * Android forgets geofences on restart, on app updates and when location is switched off.
+     * Registering also reports at once whether the phone is inside or outside, which repairs a missed arrival or departure.
+     */
     @SuppressLint("MissingPermission")
-    fun register(context: Context, startIfInside: Boolean, done: (String?) -> Unit = {}) {
+    fun register(context: Context, done: (String?) -> Unit = {}) {
         val prefs = Counter.prefs(context)
         val latitude = prefs.getString("latitude", null)?.toDoubleOrNull()
         val longitude = prefs.getString("longitude", null)?.toDoubleOrNull()
@@ -63,13 +66,15 @@ object Arrival {
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
             .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT).build()
         val request = GeofencingRequest.Builder().addGeofence(fence)
-            .setInitialTrigger(if (startIfInside) GeofencingRequest.INITIAL_TRIGGER_ENTER else 0).build()
+            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER or GeofencingRequest.INITIAL_TRIGGER_EXIT).build()
         LocationServices.getGeofencingClient(context).addGeofences(request, pending(context))
             .addOnSuccessListener { done(null) }
             .addOnFailureListener { Log.w("ChaxterLog", "Geofence", it); done("Automatik nicht verfügbar. Bitte in den Einstellungen die Standortgenauigkeit einschalten.") }
     }
 
+    /** Ends the automatic start, and with it the counter: it is only ever shown at the saved place. */
     fun forget(context: Context) {
+        CounterService.stop(context)
         Counter.prefs(context).edit { remove("latitude"); remove("longitude") }
         LocationServices.getGeofencingClient(context).removeGeofences(pending(context))
     }
@@ -83,7 +88,7 @@ object Arrival {
 
 class ArrivalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != null) return Arrival.register(context, startIfInside = true)
+        if (intent.action != null) return Arrival.register(context)
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) { Log.w("ChaxterLog", "Geofence error ${event.errorCode}"); return }
         when (event.geofenceTransition) {

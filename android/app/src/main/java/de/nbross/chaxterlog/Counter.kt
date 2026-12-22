@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,11 +25,19 @@ enum class Group(val key: String, val label: String) { U15("u15", "U15"), O15("o
 
 data class Counts(val u15: Int, val o15: Int)
 
+/** The tap that can still be taken back; [step] runs from 0 to [UNDO_STEPS], then the offer ends. */
+data class Undo(val group: Group, val step: Int)
+
+// Same time as the undo key of the Kasse on the website.
+const val UNDO_MS = 4_000L
+const val UNDO_STEPS = 8
+
 data class CounterState(
     val counts: Counts? = null,
     // Taps shown at once but not confirmed by the server yet.
     val pending: Counts = Counts(0, 0),
     val message: String = "",
+    val undo: Undo? = null,
 ) {
     val u15 get() = counts?.let { (it.u15 + pending.u15).toString() } ?: "–"
     val o15 get() = counts?.let { (it.o15 + pending.o15).toString() } ?: "–"
@@ -45,6 +54,8 @@ object Counter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // One request at a time: a refresh overlapping a tap could already contain it and count it twice on screen.
     private val requests = Mutex()
+    private var undoTimer: Job? = null
+    private var lastTapFailed = false
     private val mutable = MutableStateFlow(CounterState())
     val state = mutable.asStateFlow()
 
@@ -59,6 +70,7 @@ object Counter {
     }
 
     fun disconnect(context: Context) {
+        endUndo()
         prefs(context).edit { clear() }
         mutable.value = CounterState()
     }
@@ -71,19 +83,52 @@ object Counter {
         // The fixed ID lets a repeated request count only once.
         val body = JSONObject().put("group", group.key).put("id", UUID.randomUUID().toString()).toString()
         pend(1)
+        offerUndo(group)
         scope.launch {
             requests.withLock {
                 val result = runCatching { retrying { call(token, "POST", "/visit", body) } }
                 pend(-1)
+                lastTapFailed = result.isFailure
+                if (lastTapFailed) endUndo()
                 finish(result, "${group.label} +1 nicht gezählt")
             }
         }
     }
 
-    fun undo(context: Context) {
+    /** Takes back the latest visitor of the day. */
+    fun undo(context: Context) = undo(context, null)
+
+    /** Takes back the last tap, only while its timer runs. */
+    fun undoTap(context: Context) { state.value.undo?.let { undo(context, it.group) } }
+
+    private fun undo(context: Context, tapped: Group?) {
         val token = token(context) ?: return
-        // Not repeated on failure: a second undo would take back one more visitor.
-        scope.launch { requests.withLock { finish(runCatching { call(token, "POST", "/undo", "{}") }, "Rückgängig unklar, Stand prüfen") } }
+        endUndo()
+        val body = JSONObject().apply { if (tapped != null) put("group", tapped.key) }.toString()
+        scope.launch {
+            requests.withLock {
+                // The tap never reached the server, so this would take back an earlier visitor.
+                if (tapped != null && lastTapFailed) return@withLock
+                // Not repeated on failure: a second undo would take back one more visitor.
+                finish(runCatching { call(token, "POST", "/undo", body) }, "Rückgängig unklar, Stand prüfen")
+            }
+        }
+    }
+
+    private fun offerUndo(group: Group) {
+        undoTimer?.cancel()
+        undoTimer = scope.launch {
+            for (step in 0 until UNDO_STEPS) {
+                mutable.update { it.copy(undo = Undo(group, step)) }
+                delay(UNDO_MS / UNDO_STEPS)
+            }
+            mutable.update { it.copy(undo = null) }
+        }
+    }
+
+    private fun endUndo() {
+        undoTimer?.cancel()
+        mutable.update { it.copy(undo = null) }
     }
 
     suspend fun refresh(context: Context) {

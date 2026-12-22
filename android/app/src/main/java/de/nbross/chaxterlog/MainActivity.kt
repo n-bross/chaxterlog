@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -58,12 +56,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -95,8 +93,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         visits++; onScreen = true
-        // Repairs the arrival detection, e.g. after location had been switched off.
-        if (Arrival.enabled(this)) Arrival.register(this, startIfInside = false)
+        // Opening the app shows or hides the counter when Android missed the arrival or departure.
+        if (Arrival.enabled(this)) Arrival.register(this)
     }
     override fun onPause() { super.onPause(); onScreen = false }
 
@@ -114,7 +112,6 @@ class MainActivity : ComponentActivity() {
                 Text("ChaxterLog", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 if (connected) {
                     Counting(onScreen)
-                    NotificationCard(visits)
                     ArrivalCard(visits)
                     Disconnect { connected = false }
                 } else Connect { connected = true }
@@ -207,34 +204,12 @@ private fun Counting(visible: Boolean) {
 }
 
 @Composable
-private fun NotificationCard(visits: Int) {
-    val context = LocalContext.current
-    val running by CounterService.running.collectAsState()
-    var denied by remember(visits) { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) CounterService.start(context) else denied = true }
-    Section("Zähler als Mitteilung") {
-        val toggle = { on: Boolean ->
-            if (!on) CounterService.stop(context)
-            else if (Build.VERSION.SDK_INT >= 33 && !Arrival.granted(context, Manifest.permission.POST_NOTIFICATIONS)) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else CounterService.start(context)
-        }
-        // The whole row is the switch, so screen readers announce it with its text.
-        Row(Modifier.toggleable(running, role = Role.Switch, onValueChange = toggle), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Zählknöpfe in der Mitteilungsleiste und auf dem Sperrbildschirm", Modifier.weight(1f))
-            Switch(running, null)
-        }
-        if (denied) {
-            Problem("Mitteilungen sind für ChaxterLog gesperrt.")
-            OutlinedButton({ context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("Einstellungen öffnen") }
-        }
-    }
-}
-
-@Composable
 private fun ArrivalCard(visits: Int) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(Arrival.enabled(context)) }
+    val running by CounterService.running.collectAsState()
     val allowed = remember(visits) { Arrival.allowed(context) }
+    val muted = remember(visits, enabled) { !NotificationManagerCompat.from(context).areNotificationsEnabled() }
     var problem by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var explain by remember { mutableStateOf(false) }
@@ -253,16 +228,20 @@ private fun ArrivalCard(visits: Int) {
         if (Build.VERSION.SDK_INT >= 29 && Arrival.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else save()
     }
 
-    Section("Automatisch bei Ankunft") {
+    Section("Zähler auf dem Sperrbildschirm") {
         if (enabled) {
-            Text("An. Der Zähler erscheint, wenn du ankommst, und verschwindet, wenn du gehst.")
+            Text(if (running) "Du bist im Chaxter, der Zähler ist sichtbar. Er verschwindet, wenn du gehst." else "Erscheint, sobald du im Chaxter bist. Woanders bleibt er ausgeblendet.")
             if (!allowed) Problem("Die Standort-Berechtigung fehlt, deshalb startet gerade nichts von selbst.")
+            if (muted) {
+                Problem("Mitteilungen sind für ChaxterLog gesperrt, deshalb bleibt der Zähler unsichtbar.")
+                OutlinedButton({ context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("Einstellungen öffnen") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ explain = true }, enabled = !busy) { Text("Ort neu setzen") }
                 TextButton({ Arrival.forget(context); enabled = false }) { Text("Ausschalten") }
             }
         } else {
-            Text("Einmal einrichten, während du im Chaxter bist. Danach erscheint der Zähler bei jeder Ankunft von selbst.")
+            Text("Einmal einrichten, während du im Chaxter bist. Danach erscheint der Zähler nur dort: beim Ankommen von selbst, und beim Gehen verschwindet er.")
             Button({ explain = true }, enabled = !busy) { Text(if (busy) "Standort wird bestimmt …" else "Ich bin gerade im Chaxter") }
         }
         if (problem.isNotEmpty()) {
@@ -291,7 +270,7 @@ private fun Disconnect(done: () -> Unit) {
         onDismissRequest = { ask = false },
         title = { Text("Verbindung trennen?") },
         text = { Text("Zum Zählen brauchst du danach einen neuen Token. Den alten kannst du in ChaxterLog unter Konto löschen.") },
-        confirmButton = { Button({ ask = false; CounterService.stop(context); Arrival.forget(context); Counter.disconnect(context); done() }) { Text("Trennen") } },
+        confirmButton = { Button({ ask = false; Arrival.forget(context); Counter.disconnect(context); done() }) { Text("Trennen") } },
         dismissButton = { TextButton({ ask = false }) { Text("Abbrechen") } },
     )
 }

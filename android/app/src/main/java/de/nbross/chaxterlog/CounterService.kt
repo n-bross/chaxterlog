@@ -27,7 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-/** Keeps the counter notification visible and its totals current while someone is on duty. */
+/** Keeps the counter notification visible and its totals current while the phone is at the workplace. */
 class CounterService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var polling: Job? = null
@@ -49,7 +49,8 @@ class CounterService : Service() {
         )
         show()
         running.value = true
-        scope.launch { Counter.state.collect { show() } }
+        // Android drops updates that come too fast; the pause merges them, and the latest state always follows.
+        scope.launch { Counter.state.collect { show(); delay(250) } }
         ContextCompat.registerReceiver(this, screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (getSystemService(PowerManager::class.java).isInteractive) poll()
     }
@@ -61,7 +62,7 @@ class CounterService : Service() {
         when (intent?.action) {
             U15 -> Counter.count(this, Group.U15)
             O15 -> Counter.count(this, Group.O15)
-            UNDO -> Counter.undo(this)
+            UNDO -> Counter.undoTap(this)
         }
         if (Counter.token(this) == null) stopSelf()
         return START_STICKY
@@ -121,6 +122,9 @@ class CounterService : Service() {
         setContentDescription(R.id.o15, "Ü15 plus eins, Stand ${state.o15}")
         setOnClickPendingIntent(R.id.u15, action(U15))
         setOnClickPendingIntent(R.id.o15, action(O15))
+        // The key stays in place, dimmed, so the counting buttons never move under a finger.
+        setProgressBar(R.id.undo_timer, UNDO_STEPS, state.undo?.step ?: UNDO_STEPS, false)
+        setContentDescription(R.id.undo, state.undo?.let { "${it.group.label} plus eins rückgängig machen" } ?: "Rückgängig, erst nach dem Zählen möglich")
         setOnClickPendingIntent(R.id.undo, action(UNDO))
     }
 

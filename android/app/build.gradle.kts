@@ -12,14 +12,15 @@ val signing = Properties().apply {
 }
 
 android {
+    testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "de.nbross.chaxterlog"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "de.nbross.chaxterlog"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {
@@ -53,6 +54,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("com.google.android.gms:play-services-location:21.4.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
     // The Android stub of org.json only throws in local tests.
     testImplementation("org.json:json:20250517")
 }

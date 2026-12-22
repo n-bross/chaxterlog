@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A veil that grows over the undo key; fully grown, the key looks switched off. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/progress">
+        <clip android:clipOrientation="horizontal" android:gravity="start">
+            <shape><solid android:color="@color/veil" /><corners android:radius="14dp" /></shape>
+        </clip>
+    </item>
+</layer-list>
