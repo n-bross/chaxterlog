@@ -4,7 +4,7 @@ import { httpAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { authComponent, createAuth } from "./auth";
 import { sha256 } from "./apiTokens";
-import { REMOTE_ACTIONS, remoteCommand, remoteStatus } from "./music";
+import { REMOTE_ACTIONS, remoteCommand, remoteQueue, remoteStatus } from "./music";
 import { dayKey } from "../lib/tracking";
 const http = httpRouter();
 authComponent.registerRoutes(http, createAuth);
@@ -95,6 +95,14 @@ http.route({ path: "/api/v1/music", method: "GET", handler: handle(async (ctx, r
   return reply(request, 200, await remoteStatus());
 }) });
 
+http.route({ path: "/api/v1/music/queue", method: "GET", handler: handle(async (ctx, request) => {
+  const hash = await tokenHash(request, false);
+  if (!hash || !await ctx.runQuery(internal.apiTokens.valid, { tokenHash: hash })) return unauthorized(request);
+  return reply(request, 200, await remoteQueue());
+}) });
+
+const songId = (value: unknown): value is string => typeof value === "string" && /^[\w-]{1,100}$/.test(value);
+
 http.route({ path: "/api/v1/music", method: "POST", handler: handle(async (ctx, request) => {
   const hash = await tokenHash(request, false);
   if (!hash || !await ctx.runQuery(internal.apiTokens.valid, { tokenHash: hash })) return unauthorized(request);
@@ -106,8 +114,14 @@ http.route({ path: "/api/v1/music", method: "POST", handler: handle(async (ctx, 
     await remoteCommand({ action: "volume", level });
     return reply(request, 200, { text: `Lautstärke ${level} %` });
   }
+  if (body.action === "remove" || body.action === "move") {
+    const { action, id, after = null } = body;
+    if (!songId(id) || (after !== null && !songId(after)) || after === id) return fail(request, 400, "Lied fehlt oder ist ungültig.");
+    await remoteCommand(action === "remove" ? { action, id } : { action, id, after });
+    return reply(request, 200, { text: action === "remove" ? "Entfernt." : "Verschoben." });
+  }
   const action = REMOTE_ACTIONS.find((known) => known === body.action);
-  if (!action) return fail(request, 400, "Aktion fehlt: play, pause, next, previous oder volume angeben.");
+  if (!action) return fail(request, 400, "Aktion fehlt: play, pause, next, previous, volume, remove oder move angeben.");
   await remoteCommand({ action });
   return reply(request, 200, { text: "Erledigt." });
 }) });

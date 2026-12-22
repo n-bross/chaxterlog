@@ -57,7 +57,7 @@ class MusicControls(private val context: Context) {
         .setColor(context.getColor(R.color.petrol))
         .setContentTitle(song.title)
         .setContentText(song.artist)
-        .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, SongsActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .setCategory(NotificationCompat.CATEGORY_STATUS)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setGroup(CHANNEL)
@@ -66,7 +66,7 @@ class MusicControls(private val context: Context) {
         .setCustomContentView(keys(R.layout.music_small, song))
         .setCustomBigContentView(keys(R.layout.music_big, song).apply {
             setTextViewText(R.id.song, Music.label(song.title, song.artist))
-            setTextViewText(R.id.next_title, if (song.next.isEmpty()) "Danach ist die Liste leer" else "Als Nächstes")
+            setTextViewText(R.id.next_title, if (song.next.isEmpty()) "Danach ist die Liste leer" else "Als Nächstes  ·  Antippen zum Ändern")
             removeAllViews(R.id.next)
             song.next.forEachIndexed { index, next ->
                 addView(R.id.next, RemoteViews(context.packageName, R.layout.music_next).apply { setTextViewText(R.id.next_song, "${index + 1}.  $next") })

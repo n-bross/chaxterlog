@@ -66,11 +66,11 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val Petrol = Color(0xFF007CA5)
+internal val Petrol = Color(0xFF007CA5)
 private val Yellow = Color(0xFFFFFD24)
 // Same neutral surfaces as the website; Material's defaults are tinted purple.
-private val Light = lightColorScheme(primary = Petrol, background = Color(0xFFF7F7F6), surface = Color(0xFFF7F7F6), onSurfaceVariant = Color(0xFF151515), surfaceContainerHighest = Color.White, surfaceContainerHigh = Color.White, error = Color(0xFFC4372B))
-private val Dark = darkColorScheme(primary = Color(0xFF5DCCEA), background = Color(0xFF0B0B0B), surface = Color(0xFF0B0B0B), onSurfaceVariant = Color(0xFFF3F3F3), surfaceContainerHighest = Color(0xFF1A1A1A), surfaceContainerHigh = Color(0xFF1D1D1D))
+internal val Light = lightColorScheme(primary = Petrol, background = Color(0xFFF7F7F6), surface = Color(0xFFF7F7F6), onSurfaceVariant = Color(0xFF151515), surfaceContainerHighest = Color.White, surfaceContainerHigh = Color.White, error = Color(0xFFC4372B))
+internal val Dark = darkColorScheme(primary = Color(0xFF5DCCEA), background = Color(0xFF0B0B0B), surface = Color(0xFF0B0B0B), onSurfaceVariant = Color(0xFFF3F3F3), surfaceContainerHighest = Color(0xFF1A1A1A), surfaceContainerHigh = Color(0xFF1D1D1D))
 
 class MainActivity : ComponentActivity() {
     // Token handed over by the ChaxterLog website, waiting for the user's confirmation.

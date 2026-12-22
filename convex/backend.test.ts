@@ -335,6 +335,35 @@ describe("Musik über die Handy-Schnittstelle", () => {
     expect(sent).toHaveLength(5);
   });
 
+  test("zeigt die ganze Liste, verschiebt und entfernt Lieder", async () => {
+    const t = setup(), anna = await signIn(t, "anna");
+    const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
+    // Song a is already loaded by the player and cannot be changed any more.
+    const sent = musicAssistant({
+      "player_queues/get": { available: true, state: "playing", current_index: 7, last_locked_index: 8, current_item: song },
+      "player_queues/items": ["a", "b", "c", "d"].map((id) => ({ queue_item_id: id, name: id.toUpperCase() })),
+    });
+    const list = await (await t.fetch("/api/v1/music/queue", { headers: { Authorization: `Bearer ${token}` } })).json();
+    expect(list).toMatchObject({ available: true, title: "Crno Oko", items: [{ id: "a", title: "A", fixed: true }, { id: "b", fixed: false }, { id: "c", fixed: false }, { id: "d", fixed: false }] });
+    expect(sent[1].args).toMatchObject({ offset: 8 });
+    const shift = async (id: string, after: string | null) => {
+      sent.length = 0;
+      expect((await call(t, token, { action: "move", id, after })).status).toBe(200);
+      return sent.filter((c) => c.command === "player_queues/move_item").map((c) => c.args);
+    };
+    expect(await shift("d", null)).toEqual([{ queue_id: "party", queue_item_id: "d", pos_shift: -2 }]);
+    expect(await shift("d", "a")).toEqual([{ queue_id: "party", queue_item_id: "d", pos_shift: -2 }]);
+    expect(await shift("d", "b")).toEqual([{ queue_id: "party", queue_item_id: "d", pos_shift: -1 }]);
+    expect(await shift("b", "d")).toEqual([{ queue_id: "party", queue_item_id: "b", pos_shift: 2 }]);
+    expect(await shift("c", "b")).toEqual([]);
+    expect(await shift("b", null)).toEqual([]);
+    sent.length = 0;
+    expect((await call(t, token, { action: "remove", id: "c" })).status).toBe(200);
+    expect(sent.at(-1)).toEqual({ command: "player_queues/delete_item", args: { queue_id: "party", item_id_or_index: "c" } });
+    for (const body of [{ action: "remove", id: "a" }, { action: "remove", id: "weg" }, { action: "remove" }, { action: "remove", id: 1 }, { action: "move", id: "a" }, { action: "move", id: "b", after: "weg" }, { action: "move", id: "b", after: "b" }, { action: "move", id: "b", after: 2 }]) expect((await call(t, token, body)).status).toBe(400);
+    expect(sent.filter((c) => /move_item|delete_item/.test(c.command))).toHaveLength(1);
+  });
+
   test("kein Zugriff ohne gültigen Token", async () => {
     const t = setup(), anna = await signIn(t, "anna");
     const { token } = await anna.as.mutation(api.apiTokens.create, { name: "Handy" });
@@ -344,6 +373,7 @@ describe("Musik über die Handy-Schnittstelle", () => {
     for (const wrong of [null, `chx_${"0".repeat(64)}`, token]) {
       expect((await call(t, wrong)).status).toBe(401);
       expect((await call(t, wrong, { action: "next" })).status).toBe(401);
+      expect((await t.fetch("/api/v1/music/queue", { headers: wrong ? { Authorization: `Bearer ${wrong}` } : {} })).status).toBe(401);
     }
     expect(sent).toHaveLength(0);
   });

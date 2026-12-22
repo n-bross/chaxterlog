@@ -19,8 +19,8 @@ android {
         applicationId = "de.nbross.chaxterlog"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.6.0"
+        versionCode = 8
+        versionName = "1.7.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {
@@ -52,6 +52,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.19.1")
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
     implementation("com.google.android.gms:play-services-location:21.4.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")

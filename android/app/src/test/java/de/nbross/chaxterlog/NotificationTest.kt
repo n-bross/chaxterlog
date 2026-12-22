@@ -14,6 +14,11 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.edit
 import androidx.core.view.children
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -139,6 +144,29 @@ class NotificationTest {
         assertEquals("Danach ist die Liste leer", list().findViewById<TextView>(R.id.next_title).text.toString())
     }
 
+    @Test fun theListIsReorderedAndSongsCanComeBack() {
+        load()
+        assertEquals(listOf("a", "b", "c", "d"), songs())
+        Songs.playNext(app, "d")
+        assertEquals("behind the one the player already holds", listOf("a", "d", "b", "c"), songs())
+        until { moves().size == 1 }; settle()
+        Songs.grab(); Songs.drag("d", "b"); Songs.drag("d", "c"); Songs.drag("d", "a")
+        assertEquals("not in front of the fixed one", listOf("a", "b", "c", "d"), songs())
+        Songs.drop(app, "d"); until { moves().size == 2 }; settle()
+        assertEquals(listOf("a", "c"), moves().map { JSONObject(it.substringAfter(" ")).getString("after") })
+
+        Songs.remove(app, "b"); pass(3_900); assertTrue("b" in songs()); Songs.keep("b"); pass(1_000); settle()
+        assertEquals(0, sent("/music {").count { "remove" in it })
+        Songs.remove(app, "b"); pass(4_000); assertEquals(listOf("a", "c", "d"), songs())
+        until { sent("/music {").any { "remove" in it } }
+    }
+
+    @Test fun aRefusedChangeShowsTheRealListAgain() {
+        load(); rejectMusic = true
+        Songs.playNext(app, "c"); until { Songs.state.value.message == "Kein Abspielgerät" }
+        until { songs() == listOf("a", "b", "c", "d") }
+    }
+
     @Test fun aRefusedMusicKeySaysWhy() {
         until { Music.state.value != null }; settle()
         rejectMusic = true
@@ -158,6 +186,9 @@ class NotificationTest {
     }
 
     private fun player(): Notification? = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(2)
+    private fun load() { runBlocking { withTimeout(5_000) { launch(Dispatchers.Default) { Songs.refresh(app) } } }; until { Songs.state.value.entries?.size == 4 } }
+    private fun songs() = Songs.state.value.entries!!.map { it.id }
+    private fun moves() = sent("/music {").filter { "\"move\"" in it }
     private fun keys() = player()!!.contentView.apply(app, FrameLayout(app))
     private fun list() = player()!!.bigContentView.apply(app, FrameLayout(app))
     private fun nextSongs() = list().findViewById<ViewGroup>(R.id.next).children.map { it.findViewById<TextView>(R.id.next_song).text.toString() }.toList()
@@ -206,7 +237,8 @@ class NotificationTest {
         private val result by lazy {
             val path = url.path.substringAfter("/v1")
             requests += "$path $body"
-            if (path == "/music" && body.size() > 0 && rejectMusic) 400 to """{"text":"Kein Abspielgerät"}"""
+            if (path == "/music/queue") 200 to """{"available":true,"title":"Crno Oko","artist":"Nucci","items":[{"id":"a","title":"A","artist":"","fixed":true},{"id":"b","title":"B","artist":"X","fixed":false},{"id":"c","title":"C","artist":"","fixed":false},{"id":"d","title":"D","artist":"","fixed":false}]}"""
+            else if (path == "/music" && body.size() > 0 && rejectMusic) 400 to """{"text":"Kein Abspielgerät"}"""
             else if (path == "/music") 200 to (if (body.size() > 0) """{"text":"Erledigt."}""" else music)
             else if (path == "/visit" && reject) { Thread.sleep(300); 400 to """{"text":"abgelehnt"}""" }
             else {
