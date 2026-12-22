@@ -10,10 +10,10 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.core.content.edit
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,39 +56,54 @@ class NotificationTest {
     @Test fun undoRunsDownInFourSeconds() {
         assertEquals("nothing counted yet", View.GONE, area(R.id.u15_undo))
         tap("u15"); settle()
-        assertEquals(UNDO_STEPS, left()); assertEquals(View.VISIBLE, area(R.id.u15_undo)); save("nach-dem-zaehlen")
-        assertEquals("only in the tapped button", View.GONE, area(R.id.o15_undo))
+        assertEquals("still counting", View.GONE, area(R.id.u15_undo)); save("nach-dem-zaehlen")
+        assertEquals(listOf("Nico", "18:32"), listOf(R.id.u15_last, R.id.u15_time).map { content().findViewById<TextView>(it).text.toString() })
+        pass(1_000)
+        assertTrue("undo appears: ${left()}", left() >= UNDO_STEPS - 1); assertEquals(View.VISIBLE, area(R.id.u15_undo))
+        assertEquals("only over the tapped button", View.GONE, area(R.id.o15_undo))
         pass(2_000)
-        assertTrue("half way: ${left()}", left() in 3..5); save("halb-abgelaufen")
+        assertTrue("half way: ${left()}", left() in 2..5)
         pass(1_900)
-        assertEquals(0, left()); save("abgelaufen")
-        assertEquals("still catches a late tap", View.VISIBLE, area(R.id.u15_undo))
-        tap("undo"); settle()
+        assertEquals(0, left()); assertEquals("still catches a late tap", View.VISIBLE, area(R.id.u15_undo))
+        tap("undo-u15"); settle()
         assertEquals("a late tap does nothing", 0, sent("/undo").size)
         pass(600)
-        assertNull(Counter.state.value.undo); assertEquals(View.GONE, area(R.id.u15_undo)); save("danach")
+        assertTrue(Counter.state.value.undo.isEmpty()); assertEquals(View.GONE, area(R.id.u15_undo))
     }
 
-    @Test fun undoTakesBackTheTappedGroupOnce() {
-        tap("u15"); until { visits == 6 }
-        tap("undo"); settle()
-        assertEquals("an accidental double tap keeps the visitor", 0, sent("/undo").size)
-        pass(600)
-        tap("undo"); tap("undo"); until { visits == 5 }; settle()
-        assertEquals(listOf("""/undo {"group":"u15"}"""), sent("/undo"))
-        assertEquals("a double tap must not reach the counting button", View.VISIBLE, area(R.id.u15_undo))
+    @Test fun aGroupIsCountedByQuickTapsAndTakenBackTogether() {
+        repeat(3) { tap("u15"); pass(700) }
+        until { visits == 8 }
+        pass(2_000)
+        assertEquals("Rückgängig (3)", content().findViewById<TextView>(R.id.u15_undo_label).text.toString()); save("gruppe")
+        tap("undo-u15"); tap("undo-u15"); until { visits == 5 }; settle()
+        assertEquals(List(3) { """/undo {"group":"u15"}""" }, sent("/undo"))
     }
 
-    @Test fun everyTapRestartsTheTimer() {
-        tap("u15"); settle(); pass(3_000)
-        tap("u15"); settle(); pass(1_500)
-        assertTrue("runs again: ${left()}", left() in 4..6)
-        until { visits == 7 }
+    @Test fun aTapJustAsUndoAppearsStillCounts() {
+        tap("u15"); pass(1_100)
+        tap("undo-u15"); until { visits == 7 }
+        assertEquals(0, sent("/undo").size)
+        pass(1_700); tap("undo-u15"); until { visits == 5 }
+    }
+
+    @Test fun bothButtonsHaveTheirOwnUndo() {
+        tap("o15"); tap("u15"); until { visits == 7 }; pass(1_800)
+        assertEquals(listOf(View.VISIBLE, View.VISIBLE), listOf(area(R.id.o15_undo), area(R.id.u15_undo)))
+        tap("undo-o15"); until { visits == 6 }; settle()
+        assertEquals(listOf("""/undo {"group":"o15"}"""), sent("/undo"))
+    }
+
+    @Test fun aNewGroupStartsAtOne() {
+        tap("u15"); tap("u15"); until { visits == 7 }; pass(6_000)
+        tap("u15"); until { visits == 8 }; pass(1_800)
+        tap("undo-u15"); until { visits == 7 }; settle()
+        assertEquals(1, sent("/undo").size)
     }
 
     @Test fun aTapThatWasNotCountedCannotBeTakenBack() {
         reject = true
-        tap("u15"); pass(600); tap("undo")
+        tap("u15"); pass(1_700); tap("undo-u15")
         until { Counter.state.value.message.contains("nicht gezählt") }; settle()
         assertEquals("must not take back an earlier visitor", 0, sent("/undo").size)
     }
@@ -109,10 +124,10 @@ class NotificationTest {
     private fun left() = content().findViewById<ProgressBar>(R.id.u15_timer).progress
     private fun area(id: Int) = content().findViewById<View>(id).visibility
 
-    /** Pictures for looking at, in app/build/notification. */
+    /** Pictures for looking at, as wide as on a Pixel lock screen, in app/build/notification. */
     private fun save(name: String) {
         val view = content()
-        val width = (360 * app.resources.displayMetrics.density).toInt()
+        val width = (271 * app.resources.displayMetrics.density).toInt()
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         view.layout(0, 0, view.measuredWidth, view.measuredHeight)
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -139,7 +154,7 @@ class NotificationTest {
             if (path == "/visit" && reject) { Thread.sleep(300); 400 to """{"text":"abgelehnt"}""" }
             else {
                 if (path == "/visit") visits++ else if (path == "/undo") visits--
-                200 to """{"u15":$visits,"o15":3}"""
+                200 to """{"u15":$visits,"o15":123,"last":{"u15":{"name":"Nico","at":"2026-12-22T17:32:00.000Z"},"o15":{"name":"Annalena-Sophie","at":"2026-12-22T17:30:00.000Z"}}}"""
             }
         }
         override fun connect() = Unit

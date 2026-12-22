@@ -64,7 +64,8 @@ class CounterService : Service() {
         when (intent?.action) {
             U15 -> Counter.count(this, Group.U15)
             O15 -> Counter.count(this, Group.O15)
-            UNDO -> Counter.undoTap(this)
+            UNDO_U15 -> Counter.undoTaps(this, Group.U15)
+            UNDO_O15 -> Counter.undoTaps(this, Group.O15)
         }
         if (Counter.token(this) == null) stopSelf()
         return START_STICKY
@@ -102,7 +103,7 @@ class CounterService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_tally)
             .setColor(getColor(R.color.petrol))
-            .setContentTitle("U15: ${state.u15} · Ü15: ${state.o15}")
+            .setContentTitle("Ü15: ${state.o15} · U15: ${state.u15}")
             .setContentText(state.status)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setDeleteIntent(action(SHOW))
@@ -120,24 +121,31 @@ class CounterService : Service() {
     private fun views(layout: Int, state: CounterState) = RemoteViews(packageName, layout).apply {
         setTextViewText(R.id.u15_value, state.u15)
         setTextViewText(R.id.o15_value, state.o15)
-        setContentDescription(R.id.u15, "U15 plus eins, Stand ${state.u15}")
-        setContentDescription(R.id.o15, "Ü15 plus eins, Stand ${state.o15}")
+        setTextViewText(R.id.u15_last, state.counts?.lastU15?.name.orEmpty())
+        setTextViewText(R.id.u15_time, state.counts?.lastU15?.time.orEmpty())
+        setTextViewText(R.id.o15_last, state.counts?.lastO15?.name.orEmpty())
+        setTextViewText(R.id.o15_time, state.counts?.lastO15?.time.orEmpty())
+        setContentDescription(R.id.u15, "U15 plus eins, Stand ${state.u15}${state.counts?.lastU15.spoken()}")
+        setContentDescription(R.id.o15, "Ü15 plus eins, Stand ${state.o15}${state.counts?.lastO15.spoken()}")
         setOnClickPendingIntent(R.id.u15, action(U15))
         setOnClickPendingIntent(R.id.o15, action(O15))
         undo(state, Group.U15, R.id.u15_undo, R.id.u15_timer, R.id.u15_icon, R.id.u15_undo_label)
         undo(state, Group.O15, R.id.o15_undo, R.id.o15_timer, R.id.o15_icon, R.id.o15_undo_label)
     }
 
-    /** Undo covers the button just tapped while its time runs, like the book key of the Kasse. */
+    private fun Last?.spoken() = if (this == null) "" else ", zuletzt $name um $time"
+
+    /** Undo covers the button once the tapping stops, like the book key of the Kasse. */
     private fun RemoteViews.undo(state: CounterState, group: Group, area: Int, timer: Int, icon: Int, label: Int) {
-        val undo = state.undo?.takeIf { it.group == group }
+        val undo = state.undo[group]
         setViewVisibility(area, if (undo == null) View.GONE else View.VISIBLE)
         setProgressBar(timer, UNDO_STEPS, UNDO_STEPS - (undo?.step ?: UNDO_STEPS), false)
         val alpha = if (undo?.open == true) 255 else 90
         setInt(icon, "setImageAlpha", alpha)
+        setTextViewText(label, if (undo != null && undo.taps > 1) "Rückgängig (${undo.taps})" else "Rückgängig")
         setTextColor(label, Color.argb(alpha, 255, 255, 255))
-        setContentDescription(area, "${group.label} plus eins rückgängig machen")
-        setOnClickPendingIntent(area, action(UNDO))
+        setContentDescription(area, "${group.label} plus ${undo?.taps ?: 1} rückgängig machen")
+        setOnClickPendingIntent(area, action(if (group == Group.U15) UNDO_U15 else UNDO_O15))
     }
 
     companion object {
@@ -145,7 +153,8 @@ class CounterService : Service() {
         private const val ID = 1
         private const val U15 = "u15"
         private const val O15 = "o15"
-        private const val UNDO = "undo"
+        private const val UNDO_U15 = "undo-u15"
+        private const val UNDO_O15 = "undo-o15"
         private const val SHOW = "show"
         private const val POLL_MS = 10_000L
         private const val MAX_MS = 14 * 60 * 60 * 1000L

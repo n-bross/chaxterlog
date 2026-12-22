@@ -139,10 +139,12 @@ export default function Page() {
       <h2 id="android-app">10. Android-App</h2>
       <p>
         Die ChaxterLog-App für Android überträgt an unseren Server nur Zählklicks, Rückgängig-Klicks und die Abfrage der
-        Tageszahlen, zusammen mit deinem persönlichen Zugangstoken. Der Token wird nur auf dem Handy gespeichert.
+        Tageszahlen, zusammen mit deinem persönlichen Zugangstoken. Der Token wird nur auf dem Handy gespeichert. Mit den
+        Tageszahlen erhält die App den Benutzernamen und die Uhrzeit des letzten Klicks je Altersgruppe und zeigt sie den
+        Mitarbeitern an, im Chaxter auch auf dem Sperrbildschirm.
       </p>
       <p>
-        <strong>Standort (freiwillig):</strong> Wenn du „Automatisch bei Ankunft“ einrichtest, verwendet die App deinen Standort
+        <strong>Standort (freiwillig):</strong> Wenn du „Zähler auf dem Sperrbildschirm“ einrichtest, verwendet die App deinen Standort
         auch im Hintergrund, also auch bei geschlossener App, um den Zähler bei Ankunft einzublenden und beim Gehen auszublenden.
         Der gespeicherte Ort bleibt auf deinem Handy; weder er noch deine Ankunfts- und Gehzeiten werden an uns oder an Kollegen
         übertragen. Die Erkennung übernehmen die Google-Play-Dienste auf deinem Handy, für die die Datenschutzerklärung von Google

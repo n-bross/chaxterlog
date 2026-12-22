@@ -24,4 +24,9 @@ class CounterTest {
         assertEquals(listOf("4", "4", "8"), listOf(state.u15, state.o15, state.total))
         assertEquals("–", CounterState().total)
     }
+
+    @Test fun namesAreOptional() {
+        assertEquals(Counts(1, 0, Last("Nico", "18:32"), null), Counter.parse(200, """{"u15":1,"o15":0,"last":{"u15":{"name":"Nico","at":"2026-12-22T17:32:00.000Z"},"o15":null}}"""))
+        assertEquals(Counts(1, 0), Counter.parse(200, """{"u15":1,"o15":0,"last":{"u15":"kaputt"}}"""))
+    }
 }

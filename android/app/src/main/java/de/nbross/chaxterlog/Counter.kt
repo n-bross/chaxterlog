@@ -19,22 +19,26 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 enum class Group(val key: String, val label: String) { U15("u15", "U15"), O15("o15", "Ü15") }
 
-data class Counts(val u15: Int, val o15: Int)
+/** Who counted last in a group; [time] is ready to show, like 18:32. */
+data class Last(val name: String, val time: String)
 
-/** Undo covering the button just tapped. [step] runs from 0 to [UNDO_STEPS]; from then on it only fades out. */
-data class Undo(val group: Group, val step: Int) {
-    val open get() = step < UNDO_STEPS
-    // The second half of an accidental double tap lands here and must not take the visitor back.
-    val accepts get() = open && step > 0
-}
+data class Counts(val u15: Int, val o15: Int, val lastU15: Last? = null, val lastO15: Last? = null)
+
+/** Undo covering a counting button. [step] runs from 0 to [UNDO_STEPS]; from then on it only fades out. */
+data class Undo(val taps: Int, val step: Int) { val open get() = step < UNDO_STEPS }
 
 // Same time as the undo key of the Kasse on the website.
 const val UNDO_MS = 4_000L
 const val UNDO_STEPS = 8
+// Guests come in groups: undo waits until the tapping stops, so every quick tap counts.
+const val GROUP_MS = 1_000L
 // A late or double tap on undo must not land on the counting button beneath it.
 const val UNDO_FADE_MS = 500L
 
@@ -43,7 +47,7 @@ data class CounterState(
     // Taps shown at once but not confirmed by the server yet.
     val pending: Counts = Counts(0, 0),
     val message: String = "",
-    val undo: Undo? = null,
+    val undo: Map<Group, Undo> = emptyMap(),
 ) {
     val u15 get() = counts?.let { (it.u15 + pending.u15).toString() } ?: "–"
     val o15 get() = counts?.let { (it.o15 + pending.o15).toString() } ?: "–"
@@ -60,8 +64,9 @@ object Counter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // One request at a time: a refresh overlapping a tap could already contain it and count it twice on screen.
     private val requests = Mutex()
-    private var undoTimer: Job? = null
-    private var lastTapFailed = false
+    /** Quick taps on one button; undo takes them back together, but only those the server has [counted]. */
+    private class Tapping { var taps = 0; var counted = 0; var timer: Job? = null }
+    private val tapping = mutableMapOf<Group, Tapping>()
     private val mutable = MutableStateFlow(CounterState())
     val state = mutable.asStateFlow()
 
@@ -76,7 +81,8 @@ object Counter {
     }
 
     fun disconnect(context: Context) {
-        undoTimer?.cancel()
+        tapping.values.forEach { it.timer?.cancel() }
+        tapping.clear()
         prefs(context).edit { clear() }
         mutable.value = CounterState()
     }
@@ -89,60 +95,73 @@ object Counter {
         // The fixed ID lets a repeated request count only once.
         val body = JSONObject().put("group", group.key).put("id", UUID.randomUUID().toString()).toString()
         pend(1)
-        offerUndo(group)
+        val tapping = offerUndo(group)
         scope.launch {
             requests.withLock {
                 val result = runCatching { retrying { call(token, "POST", "/visit", body) } }
                 pend(-1)
-                lastTapFailed = result.isFailure
-                if (lastTapFailed) endUndo()
+                if (result.isSuccess) tapping.counted++
+                else if (--tapping.taps == 0) endUndo(group, tapping)
                 finish(result, "${group.label} +1 nicht gezählt")
             }
         }
     }
 
     /** Takes back the latest visitor of the day. */
-    fun undo(context: Context) = undo(context, null)
-
-    /** Takes back the last tap, only while its timer runs. */
-    fun undoTap(context: Context) { state.value.undo?.takeIf { it.accepts }?.let { undo(context, it.group) } }
-
-    private fun undo(context: Context, tapped: Group?) {
+    fun undo(context: Context) {
         val token = token(context) ?: return
-        endUndo()
-        val body = JSONObject().apply { if (tapped != null) put("group", tapped.key) }.toString()
-        scope.launch {
-            requests.withLock {
-                // The tap never reached the server, so this would take back an earlier visitor.
-                if (tapped != null && lastTapFailed) return@withLock
-                // Not repeated on failure: a second undo would take back one more visitor.
-                finish(runCatching { call(token, "POST", "/undo", body) }, "Rückgängig unklar, Stand prüfen")
-            }
-        }
+        tapping.toMap().forEach { (group, it) -> endUndo(group, it) }
+        scope.launch { requests.withLock { takeBack(token, null) } }
     }
 
-    private fun offerUndo(group: Group) {
-        undoTimer?.cancel()
-        undoTimer = scope.launch {
+    /** Takes back all quick taps on this button, only while its timer runs. */
+    fun undoTaps(context: Context, group: Group) {
+        val token = token(context) ?: return
+        val undo = state.value.undo[group] ?: return
+        val taps = tapping[group] ?: return
+        // Undo appeared under a finger that was still counting.
+        if (undo.step == 0) return count(context, group)
+        endUndo(group, taps)
+        scope.launch { requests.withLock { for (i in 1..taps.counted) if (!takeBack(token, group)) break } }
+    }
+
+    private suspend fun takeBack(token: String, group: Group?): Boolean {
+        val body = JSONObject().apply { if (group != null) put("group", group.key) }.toString()
+        // Not repeated on failure: a second undo would take back one more visitor.
+        val result = runCatching { call(token, "POST", "/undo", body) }
+        finish(result, "Rückgängig unklar, Stand prüfen")
+        return result.isSuccess
+    }
+
+    private fun offerUndo(group: Group): Tapping {
+        val taps = tapping.getOrPut(group) { Tapping() }
+        taps.taps++
+        taps.timer?.cancel()
+        show(group, null)
+        taps.timer = scope.launch {
+            delay(GROUP_MS)
             for (step in 0 until UNDO_STEPS) {
-                mutable.update { it.copy(undo = Undo(group, step)) }
+                show(group, Undo(taps.taps, step))
                 delay(UNDO_MS / UNDO_STEPS)
             }
-            fadeUndo(group)
+            endUndo(group, taps)
         }
+        return taps
     }
 
-    private fun endUndo() {
-        val undo = state.value.undo ?: return
-        undoTimer?.cancel()
-        undoTimer = scope.launch { fadeUndo(undo.group) }
+    private fun endUndo(group: Group, taps: Tapping) {
+        // A newer series of taps on the same button keeps its own undo.
+        if (tapping[group] !== taps) return
+        tapping.remove(group)
+        val shown = state.value.undo[group]
+        scope.launch {
+            if (shown != null) { show(group, shown.copy(step = UNDO_STEPS)); delay(UNDO_FADE_MS) }
+            if (tapping[group] == null) show(group, null)
+        }
+        taps.timer?.cancel()
     }
 
-    private suspend fun fadeUndo(group: Group) {
-        mutable.update { it.copy(undo = Undo(group, UNDO_STEPS)) }
-        delay(UNDO_FADE_MS)
-        mutable.update { it.copy(undo = null) }
-    }
+    private fun show(group: Group, undo: Undo?) = mutable.update { it.copy(undo = if (undo == null) it.undo - group else it.undo + (group to undo)) }
 
     suspend fun refresh(context: Context) {
         val token = token(context) ?: return
@@ -195,6 +214,12 @@ object Counter {
         if (status == 401) throw ApiException(status, "Zugang ungültig. Bitte in der App neu verbinden.")
         if (status >= 400) throw ApiException(status, json.optString("text", "Fehler $status"))
         if (!json.has("u15") || !json.has("o15")) throw IOException("Unexpected answer")
-        return Counts(json.getInt("u15"), json.getInt("o15"))
+        return Counts(json.getInt("u15"), json.getInt("o15"), last(json, "u15"), last(json, "o15"))
     }
+
+    // Optional: an older server does not send it, and the totals matter more than a name.
+    private fun last(json: JSONObject, group: String): Last? = runCatching {
+        val last = json.getJSONObject("last").getJSONObject(group)
+        Last(last.getString("name"), DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of("Europe/Berlin")).format(Instant.parse(last.getString("at"))))
+    }.getOrNull()
 }

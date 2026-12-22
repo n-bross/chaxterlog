@@ -60,11 +60,18 @@ async function tokenActor(ctx: QueryCtx, tokenHash: string) {
   return { token, actor: { id: user.id as string, username: user.username } };
 }
 
+// Who counted last in a group, by the time of the tap: the same visit the website shows as "Zuletzt".
+async function lastVisit(ctx: QueryCtx, date: string, group: AgeGroup) {
+  const visit = await ctx.db.query("visits").withIndex("groupActive", (q) => q.eq("date", date).eq("group", group).eq("cancelled", false)).order("desc").first();
+  return visit ? { name: visit.username || "Mitarbeiter", at: new Date(visit.order).toISOString() } : null;
+}
+
 async function counts(ctx: QueryCtx, date: string) {
   const daily = await ctx.db.query("dailyCounts").withIndex("date", (q) => q.eq("date", date)).unique();
   const u15 = daily?.u15 ?? 0, o15 = daily?.o15 ?? 0;
   // Lets widgets show how long a change took to reach them.
-  return { date, u15, o15, total: u15 + o15, updatedAt: daily?.updatedAt ? new Date(daily.updatedAt).toISOString() : null };
+  return { date, u15, o15, total: u15 + o15, updatedAt: daily?.updatedAt ? new Date(daily.updatedAt).toISOString() : null,
+    last: { u15: await lastVisit(ctx, date, "u15"), o15: await lastVisit(ctx, date, "o15") } };
 }
 
 const label = (value: AgeGroup) => value === "u15" ? "U15" : "Ü15";

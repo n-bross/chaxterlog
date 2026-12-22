@@ -48,7 +48,11 @@ object Arrival {
             .addOnSuccessListener { here ->
                 if (here == null || here.accuracy > 100) return@addOnSuccessListener done("Standort zu ungenau. Bitte am Fenster oder draußen vor der Tür noch einmal versuchen.")
                 Counter.prefs(context).edit { putString("latitude", here.latitude.toString()); putString("longitude", here.longitude.toString()) }
-                register(context) { error -> if (error != null) forget(context); done(error) }
+                register(context) { error ->
+                    // The user is here right now; waiting for Android to report the arrival can take minutes.
+                    if (error != null) forget(context) else runCatching { CounterService.start(context) }
+                    done(error)
+                }
             }
             .addOnFailureListener { done("Standort nicht verfügbar. Bitte den Standort am Handy einschalten.") }
     }

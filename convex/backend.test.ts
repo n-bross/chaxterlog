@@ -241,6 +241,9 @@ describe("Kurzbefehl-API", () => {
     const first = await (await send(t, "/api/v1/visit", token, { group: "u15" })).json();
     const now = new Date().toISOString();
     await ben.as.mutation(api.visits.upload, { records: [{ id: crypto.randomUUID(), group: "u15", timestamp: now, order: Date.parse(now) + 1, cancelled: false, userId: ben.id }] });
+    // The widget shows who counted last in each group; an undone click no longer counts.
+    expect([first.last.u15.name, first.last.o15]).toEqual(["anna", null]);
+    expect((await (await send(t, "/api/v1/today", token, undefined, "GET")).json()).last.u15).toEqual({ name: "ben", at: new Date(Date.parse(now) + 1).toISOString() });
     await send(t, "/api/v1/undo", token);
     const live = await anna.as.query(api.visits.live, { date: first.date });
     expect(live.u15).toBe(1);

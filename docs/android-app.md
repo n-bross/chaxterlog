@@ -1,6 +1,6 @@
 # ChaxterLog für Android
 
-Kleine App im Ordner `android/`: Im Chaxter steht der Zähler als Mitteilung auf dem Sperrbildschirm und in der Mitteilungsleiste, woanders ist er ausgeblendet. Er hat die Knöpfe **+ U15** und **+ Ü15**. Sie zählt über dieselbe Schnittstelle wie die Kurzbefehle (siehe [kurzbefehle.md](kurzbefehle.md)).
+Kleine App im Ordner `android/`: Im Chaxter steht der Zähler als Mitteilung auf dem Sperrbildschirm und in der Mitteilungsleiste, woanders ist er ausgeblendet. Er hat die Knöpfe **+ Ü15** und **+ U15**; rechts im Knopf steht, wer dort zuletzt gezählt hat. Sie zählt über dieselbe Schnittstelle wie die Kurzbefehle (siehe [kurzbefehle.md](kurzbefehle.md)).
 
 ## Einrichten auf dem Handy
 
@@ -10,7 +10,7 @@ Kleine App im Ordner `android/`: Im Chaxter steht der Zähler als Mitteilung auf
 
 ## Gut zu wissen
 
-- Nach jedem Zählen wird der getippte Knopf etwa 4 Sekunden lang zu **Rückgängig** und läuft sichtbar ab, wie in der Kasse. Danach zählt er wieder; der andere Knopf zählt durchgehend. Spätere Korrekturen gehen in der App über **Rückgängig**.
+- **Gruppen:** Einfach schnell hintereinander tippen, jeder Tipp zählt. Etwa 1 Sekunde nach dem letzten Tipp wird der Knopf 4 Sekunden lang zu **Rückgängig** und läuft sichtbar ab, wie in der Kasse. Ein Tipp darauf nimmt die ganze Gruppe zurück, bei drei Gästen steht dort **Rückgängig (3)**. Beide Knöpfe laufen getrennt. Spätere Korrekturen gehen in der App über **Rückgängig**.
 - Fehlt der Zähler im Chaxter oder steht er zu Hause noch da: App öffnen. Sie prüft dann den Ort neu.
 - Android meldet Ankunft und Gehen gebündelt, um Akku zu sparen. Das dauert meist wenige Minuten.
 - Der gespeicherte Ort (Umkreis 150 m) bleibt auf dem Handy. An den Server gehen nur Zählklicks, Rückgängig und die Abfrage der Tageszahlen.

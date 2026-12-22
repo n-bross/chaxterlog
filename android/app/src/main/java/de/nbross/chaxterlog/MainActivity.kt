@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -185,14 +186,15 @@ private fun Counting(visible: Boolean) {
     val state by Counter.state.collectAsState()
     LaunchedEffect(visible) { while (visible) { Counter.refresh(context); delay(10_000) } }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        for ((group, value) in listOf(Group.U15 to state.u15, Group.O15 to state.o15)) Button(
+        for ((group, value, last) in listOf(Triple(Group.O15, state.o15, state.counts?.lastO15), Triple(Group.U15, state.u15, state.counts?.lastU15))) Button(
             { haptics.performHapticFeedback(HapticFeedbackType.LongPress); Counter.count(context, group) },
-            Modifier.weight(1f).height(150.dp).semantics { contentDescription = "${group.label} plus eins, Stand $value" },
+            Modifier.weight(1f).height(150.dp).semantics { contentDescription = "${group.label} plus eins, Stand $value" + if (last == null) "" else ", zuletzt ${last.name} um ${last.time}" },
             shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.buttonColors(Petrol, Color.White),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("${group.label} +1", fontSize = 18.sp)
                 Text(value, color = Yellow, fontSize = 52.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (last != null) Text("${last.name} · ${last.time}", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
