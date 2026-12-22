@@ -67,6 +67,8 @@ object Counter {
     /** Quick taps on one button; undo takes them back together, but only those the server has [counted]. */
     private class Tapping { var taps = 0; var counted = 0; var timer: Job? = null }
     private val tapping = mutableMapOf<Group, Tapping>()
+    // Bumped on connect and disconnect: work started for an earlier account must not touch the new state.
+    @Volatile private var session = 0
     private val mutable = MutableStateFlow(CounterState())
     val state = mutable.asStateFlow()
 
@@ -76,11 +78,13 @@ object Counter {
     /** Checks the token with the server and keeps it only when it works. */
     suspend fun connect(context: Context, token: String) {
         val counts = call(token, "GET", "/today")
+        session++
         prefs(context).edit { putString("token", token) }
         mutable.value = CounterState(counts)
     }
 
     fun disconnect(context: Context) {
+        session++
         tapping.values.forEach { it.timer?.cancel() }
         tapping.clear()
         prefs(context).edit { clear() }
@@ -97,9 +101,12 @@ object Counter {
         val body = JSONObject().put("group", group.key).put("id", UUID.randomUUID().toString()).toString()
         pend(1)
         val tapping = offerUndo(group)
+        val started = session
         scope.launch {
             requests.withLock {
+                if (session != started) return@withLock
                 val result = runCatching { retrying { call(token, "POST", "/visit", body) } }
+                if (session != started) return@withLock
                 pend(-1)
                 if (result.isSuccess) tapping.counted++
                 else if (--tapping.taps == 0) endUndo(group, tapping)
@@ -112,7 +119,8 @@ object Counter {
     fun undo(context: Context) {
         val token = token(context) ?: return
         tapping.toMap().forEach { (group, it) -> endUndo(group, it) }
-        scope.launch { requests.withLock { takeBack(token, null) } }
+        val started = session
+        scope.launch { requests.withLock { takeBack(token, null, started) } }
     }
 
     /** Takes back all quick taps on this button, only while its timer runs. */
@@ -123,13 +131,16 @@ object Counter {
         // Undo appeared under a finger that was still counting.
         if (undo.step == 0) return count(context, group)
         endUndo(group, taps)
-        scope.launch { requests.withLock { for (i in 1..taps.counted) if (!takeBack(token, group)) break } }
+        val started = session
+        scope.launch { requests.withLock { for (i in 1..taps.counted) if (!takeBack(token, group, started)) break } }
     }
 
-    private suspend fun takeBack(token: String, group: Group?): Boolean {
+    private suspend fun takeBack(token: String, group: Group?, started: Int): Boolean {
+        if (session != started) return false
         val body = JSONObject().apply { if (group != null) put("group", group.key) }.toString()
         // Not repeated on failure: a second undo would take back one more visitor.
         val result = runCatching { call(token, "POST", "/undo", body) }
+        if (session != started) return false
         finish(result, "Rückgängig unklar, Stand prüfen")
         return result.isSuccess
     }
@@ -168,7 +179,9 @@ object Counter {
         val token = token(context) ?: return
         if (!requests.tryLock()) return
         try {
+            val started = session
             val result = runCatching { call(token, "GET", "/today") }
+            if (session != started) return
             // A refresh must not wipe the note about a tap that was not counted; the next tap does.
             result.onSuccess { counts -> mutable.update { it.copy(counts = counts, message = if (it.message == OFFLINE) "" else it.message) } }
             result.onFailure { error -> mutable.update { it.copy(message = it.message.ifEmpty { describe(error) }) } }
