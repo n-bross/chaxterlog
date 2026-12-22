@@ -18,6 +18,8 @@ const apiOrigin = (origin: string) => {
   const chosen = origin.startsWith("http://") && convexSite ? convexSite : origin;
   return chosen.startsWith("https://") ? chosen : null;
 };
+// Opens the ChaxterLog Android app (android/) with the new token. Naming the package keeps other apps from receiving it.
+const androidAppLink = (token: string) => `intent://setup#Intent;scheme=chaxterlog;package=de.nbross.chaxterlog;S.token=${token};end`;
 const message = (error: unknown, fallback: string) => error instanceof ConvexError ? String(error.data) : fallback;
 
 export default function ApiTokenCard() {
@@ -27,13 +29,14 @@ export default function ApiTokenCard() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [origin, setOrigin] = useState("");
+  const [android, setAndroid] = useState(false);
 
   const [loadFailed, setLoadFailed] = useState(false);
   const load = useCallback(async () => {
     try { setTokens(await convex.query(api.apiTokens.list, {})); setLoadFailed(false); }
     catch { setLoadFailed(true); }
   }, []);
-  useEffect(() => { setOrigin(window.location.origin); void load(); }, [load]);
+  useEffect(() => { setOrigin(window.location.origin); setAndroid(/Android/i.test(navigator.userAgent)); void load(); }, [load]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,7 +72,7 @@ export default function ApiTokenCard() {
   return (
     <div className="api-tokens">
       <p className="muted">
-        Mit einem persönlichen Token zählst du per Apple Kurzbefehl, Scriptable-Widget oder der Android-App „HTTP Shortcuts“ direkt vom Home-Bildschirm.
+        Mit einem persönlichen Token zählst du per Apple Kurzbefehl, Scriptable-Widget oder der ChaxterLog-App für Android direkt vom Home-Bildschirm.
         Klicks erscheinen unter deinem Namen und dem Gerätenamen des Tokens. Behandle den Token wie ein Passwort.
       </p>
 
@@ -78,6 +81,7 @@ export default function ApiTokenCard() {
           <p className="qr-hint">Token für „{created.name}“. Jetzt kopieren: Er wird nur dieses eine Mal angezeigt.</p>
           <code className="api-token-value">{created.token}</code>
           <CopyButton value={created.token} label="Token kopieren" />
+          {android && <a className="secondary-button" href={androidAppLink(created.token)}>In ChaxterLog-App übernehmen</a>}
           {site ? <>
           <dl className="api-endpoints">
             <dt>Zählen</dt><dd><code>POST {base}/visit</code> mit <code>{"{\"group\":\"u15\"}"}</code> oder <code>{"{\"group\":\"o15\"}"}</code></dd>

@@ -16,4 +16,4 @@ export const operator = {
   telefon: null as string | null,
 };
 
-export const LEGAL_STAND = "November 2026";
+export const LEGAL_STAND = "Dezember 2026";

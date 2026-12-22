@@ -267,3 +267,102 @@ export const removeItem = action({
     return null;
   },
 });
+
+// As many as fit below the keys in an unfolded notification.
+const NEXT_SONGS = 5;
+
+/**
+ * What the phone app shows on the lock screen. Without a device that plays, or with Music Assistant
+ * out of reach, `available` is false and the app hides its controls.
+ * Callers must have checked the personal API token (see convex/http.ts).
+ */
+export async function remoteStatus() {
+  const queueId = partyPlayer();
+  const off = (text: string) => ({ available: false, playing: false, title: null, artist: null, next: [], position: 0, duration: null, volume: null, text });
+  let queue: Record<string, unknown> | null, player: Record<string, unknown> | null, upcoming: unknown = [];
+  try {
+    [queue, player] = await Promise.all([
+      callMusicAssistant("player_queues/get", { queue_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
+      callMusicAssistant("players/get", { player_id: queueId }).then((r) => r.result as Record<string, unknown> | null),
+    ]);
+    // Read from the current song on: during an evening the queue grows far beyond one page.
+    if (queue?.available && typeof queue.current_index === "number") {
+      upcoming = (await callMusicAssistant("player_queues/items", { queue_id: queueId, limit: NEXT_SONGS, offset: queue.current_index + 1 })).result;
+    }
+  } catch (error) {
+    if (error instanceof ConvexError) return off(String(error.data));
+    throw error;
+  }
+  const current = queue?.current_item as Record<string, unknown> | null | undefined;
+  if (!queue?.available || !current) return off("Gerade läuft keine Musik.");
+  const item = mapItem(current), playing = queue.state === "playing";
+  const duration = typeof current.duration === "number" ? current.duration : null;
+  // Music Assistant notes the position only now and then, together with the time of that note.
+  const noted = typeof queue.elapsed_time === "number" ? queue.elapsed_time : 0;
+  const since = playing && typeof queue.elapsed_time_last_updated === "number" ? Math.max(0, Date.now() / 1000 - queue.elapsed_time_last_updated) : 0;
+  return {
+    available: true, playing, title: item.name, artist: item.artist,
+    next: (Array.isArray(upcoming) ? upcoming : []).map(mapItem).map(({ name, artist }) => ({ title: name, artist })),
+    position: Math.min(noted + since, duration ?? Infinity), duration,
+    volume: typeof player?.volume_level === "number" ? player.volume_level : null,
+    text: `${playing ? "Läuft" : "Pausiert"}: ${[item.artist, item.name].filter(Boolean).join(" – ")}`,
+  };
+}
+
+// Longer than any evening; the app shows and changes only these.
+const QUEUE_SONGS = 200;
+
+/**
+ * The songs after the current one. `fixed` ones are already loaded by the player, so Music Assistant
+ * refuses to move or remove them (`last_locked_index`).
+ */
+async function upcomingSongs() {
+  const queue = (await callMusicAssistant("player_queues/get", { queue_id: partyPlayer() })).result as Record<string, unknown> | null;
+  if (!queue?.available || typeof queue.current_index !== "number") return null;
+  const first = queue.current_index + 1;
+  const { result } = await callMusicAssistant("player_queues/items", { queue_id: partyPlayer(), limit: QUEUE_SONGS, offset: first });
+  const locked = typeof queue.last_locked_index === "number" ? queue.last_locked_index : -1;
+  const items = (Array.isArray(result) ? result : []).map(mapItem).map(({ id, name, artist }, index) => ({ id, title: name, artist, fixed: first + index <= locked }));
+  return { current: queue.current_item ? mapItem(queue.current_item) : null, items };
+}
+
+/** The whole upcoming list for the phone app's editor; same token rule as remoteStatus. */
+export async function remoteQueue() {
+  const songs = await upcomingSongs();
+  if (!songs) return { available: false, title: null, artist: null, items: [], text: "Gerade läuft keine Musik." };
+  return { available: true, title: songs.current?.name ?? null, artist: songs.current?.artist ?? null, items: songs.items, text: `${songs.items.length} Lieder in der Liste` };
+}
+
+// Play and pause instead of a toggle: with several phones, a toggle on an outdated screen does the opposite.
+export const REMOTE_ACTIONS = ["play", "pause", "next", "previous"] as const;
+export type RemoteCommand =
+  | { action: typeof REMOTE_ACTIONS[number] }
+  | { action: "volume"; level: number }
+  | { action: "remove"; id: string }
+  /** Puts a song behind another one; without `after` it plays next. */
+  | { action: "move"; id: string; after: string | null };
+
+/** Steers the party player for the phone app; same token rule as remoteStatus. */
+export async function remoteCommand(command: RemoteCommand) {
+  if (command.action === "volume") await callMusicAssistant("players/cmd/volume_set", { player_id: partyPlayer(), volume_level: command.level });
+  else if (command.action === "remove" || command.action === "move") await editQueue(command);
+  else await callMusicAssistant(`player_queues/${command.action}`, { queue_id: partyPlayer() });
+}
+
+async function editQueue(command: Extract<RemoteCommand, { action: "remove" | "move" }>) {
+  const items = (await upcomingSongs())?.items ?? [];
+  const from = items.findIndex((item) => item.id === command.id);
+  if (from < 0) throw new ConvexError("Dieses Lied ist nicht mehr in der Liste.");
+  if (items[from].fixed) throw new ConvexError("Dieses Lied kommt gleich und lässt sich nicht mehr ändern.");
+  if (command.action === "remove") {
+    await callMusicAssistant("player_queues/delete_item", { queue_id: partyPlayer(), item_id_or_index: command.id });
+    return;
+  }
+  // Names the neighbour instead of a position: guests may have added or skipped songs since the phone last looked.
+  const after = command.after === null ? -1 : items.findIndex((item) => item.id === command.after);
+  if (command.after !== null && after < 0) throw new ConvexError("Die Liste hat sich geändert. Bitte noch einmal verschieben.");
+  const front = items.findIndex((item) => !item.fixed);
+  const to = Math.max(front, after < from ? after + 1 : after);
+  // A shift of 0 means "to the front" in Music Assistant, not "stay".
+  if (to !== from) await callMusicAssistant("player_queues/move_item", { queue_id: partyPlayer(), queue_item_id: command.id, pos_shift: to - from });
+}

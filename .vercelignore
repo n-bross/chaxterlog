@@ -9,3 +9,4 @@ AGENTS.md
 scripts/*
 !scripts/vercel-build.sh
 lib/*.test.ts
+android/

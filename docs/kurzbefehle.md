@@ -27,6 +27,8 @@ Jede Antwort enthält die aktuellen Tageszahlen und ein fertiges Feld `text`, au
 { "date": "2026-10-22", "u15": 12, "o15": 30, "total": 42, "group": "u15", "text": "U15 +1 → U15: 12 · Ü15: 30 · Gesamt: 42" }
 ```
 
+Dazu kommt `last` mit dem letzten Klick je Gruppe, oder `null`, wenn heute noch keiner gezählt hat: `"last": { "u15": { "name": "anna", "at": "2026-10-22T16:32:00.000Z" }, "o15": null }`.
+
 Mit `?format=text` an der Adresse kommt nur dieser Satz als reiner Text zurück. Das ist praktisch für Mitteilungen und Toasts.
 
 „Rückgängig“ betrifft nur **deine eigenen** Klicks von heute, egal ob sie aus der App oder per Kurzbefehl kamen. Klicks anderer Mitarbeiter werden nie zurückgenommen.
@@ -85,6 +87,8 @@ Grenzen, die iOS vorgibt:
 **Widgy** funktioniert ebenfalls: als Datenquelle JSON von `…/api/v1/today?token=chx_…` mit den Feldern `u15`, `o15` und `total`. Die Knöpfe laufen weiter über Kurzbefehle.
 
 ## 5. Android: HTTP Shortcuts (Knöpfe)
+
+Einfacher ist die eigene [ChaxterLog-App für Android](android-app.md). HTTP Shortcuts bleibt die Alternative ohne sie.
 
 [HTTP Shortcuts](https://http-shortcuts.rmy.ch/) ist kostenlos und Open Source (Play Store und F-Droid) und das Gegenstück zu Apple Kurzbefehlen. Menübezeichnungen können je nach App-Version leicht abweichen.
 

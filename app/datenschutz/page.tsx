@@ -136,13 +136,30 @@ export default function Page() {
         beendet. Den Kamerazugriff kannst du in den Browsereinstellungen jederzeit widerrufen.
       </p>
 
-      <h2>10. Schriftarten</h2>
+      <h2 id="android-app">10. Android-App</h2>
+      <p>
+        Die ChaxterLog-App für Android überträgt an unseren Server nur Zählklicks, Rückgängig-Klicks und die Abfrage der
+        Tageszahlen, zusammen mit deinem persönlichen Zugangstoken. Der Token wird nur auf dem Handy gespeichert. Mit den
+        Tageszahlen erhält die App den Benutzernamen und die Uhrzeit des letzten Klicks je Altersgruppe und zeigt sie den
+        Mitarbeitern an, im Chaxter auch auf dem Sperrbildschirm. Für die Musiksteuerung überträgt die App außerdem die
+        Musiktasten und deine Änderungen an der Liederliste und fragt das laufende und die nächsten Lieder ab.
+      </p>
+      <p>
+        <strong>Standort (freiwillig):</strong> Wenn du „Zähler auf dem Sperrbildschirm“ einrichtest, verwendet die App deinen Standort
+        auch im Hintergrund, also auch bei geschlossener App, um den Zähler bei Ankunft einzublenden und beim Gehen auszublenden.
+        Der gespeicherte Ort bleibt auf deinem Handy; weder er noch deine Ankunfts- und Gehzeiten werden an uns oder an Kollegen
+        übertragen. Die Erkennung übernehmen die Google-Play-Dienste auf deinem Handy, für die die Datenschutzerklärung von Google
+        gilt. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Du kannst sie jederzeit widerrufen, indem du
+        die Automatik in der App ausschaltest oder die Standort-Berechtigung entziehst; der Ort wird beim Ausschalten gelöscht.
+      </p>
+
+      <h2>11. Schriftarten</h2>
       <p>
         Die Schriftarten werden zusammen mit der App von unserem Hosting-Anbieter ausgeliefert; es werden keine Verbindungen zu
         Google oder anderen Drittanbietern aufgebaut.
       </p>
 
-      <h2>11. Deine Rechte</h2>
+      <h2>12. Deine Rechte</h2>
       <ul>
         <li>Auskunft (Art. 15 DSGVO)</li>
         <li>Berichtigung (Art. 16 DSGVO)</li>
@@ -157,7 +174,7 @@ export default function Page() {
         Nachricht an die oben genannte E-Mail-Adresse genügt.
       </p>
 
-      <h2>12. Beschwerderecht bei der Aufsichtsbehörde</h2>
+      <h2>13. Beschwerderecht bei der Aufsichtsbehörde</h2>
       <p>
         Du hast das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren. Zuständig ist das Bayerische Landesamt für
         Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach,{" "}
