@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         visits++; onScreen = true
         // Opening the app shows or hides the counter when Android missed the arrival or departure.
-        if (Arrival.enabled(this)) Arrival.register(this)
+        if (Arrival.enabled(this)) { Arrival.register(this); Arrival.check(this) }
     }
     override fun onPause() { super.onPause(); onScreen = false }
 

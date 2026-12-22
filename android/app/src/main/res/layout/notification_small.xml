@@ -7,7 +7,7 @@
                 <TextView style="@style/CountLabel" android:text="+ U15" />
                 <TextView android:id="@+id/u15_value" style="@style/CountValue" />
             </LinearLayout>
-            <FrameLayout android:id="@+id/u15_undo" android:layout_width="44dp" android:layout_height="match_parent" android:layout_gravity="end" android:visibility="gone">
+            <FrameLayout android:id="@+id/u15_undo" android:layout_width="40dp" android:layout_height="match_parent" android:layout_gravity="end" android:visibility="gone">
                 <ProgressBar android:id="@+id/u15_timer" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:importantForAccessibility="no" android:progressDrawable="@drawable/undo_timer" />
                 <ImageView android:id="@+id/u15_icon" android:layout_width="match_parent" android:layout_height="match_parent"
@@ -20,7 +20,7 @@
                 <TextView style="@style/CountLabel" android:text="+ Ü15" />
                 <TextView android:id="@+id/o15_value" style="@style/CountValue" />
             </LinearLayout>
-            <FrameLayout android:id="@+id/o15_undo" android:layout_width="44dp" android:layout_height="match_parent" android:layout_gravity="end" android:visibility="gone">
+            <FrameLayout android:id="@+id/o15_undo" android:layout_width="40dp" android:layout_height="match_parent" android:layout_gravity="end" android:visibility="gone">
                 <ProgressBar android:id="@+id/o15_timer" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:importantForAccessibility="no" android:progressDrawable="@drawable/undo_timer" />
                 <ImageView android:id="@+id/o15_icon" android:layout_width="match_parent" android:layout_height="match_parent"

@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -52,17 +53,35 @@ object Arrival {
             .addOnFailureListener { done("Standort nicht verfügbar. Bitte den Standort am Handy einschalten.") }
     }
 
-    /**
-     * Android forgets geofences on restart, on app updates and when location is switched off.
-     * Registering also reports at once whether the phone is inside or outside, which repairs a missed arrival or departure.
-     */
+    /** Looks up the position right now, because Android can report arrivals and departures late or miss them. */
+    @SuppressLint("MissingPermission")
+    fun check(context: Context) {
+        val place = place(context)
+        if (place == null || !allowed(context)) return
+        val request = CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0).setDurationMillis(20_000).build()
+        LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(request, null).addOnSuccessListener { here ->
+            // The place may have been removed while waiting. An inexact position decides nothing.
+            if (here == null || here.accuracy > 100 || !enabled(context)) return@addOnSuccessListener
+            val distance = here.distanceTo(place)
+            if (distance <= RADIUS_M) runCatching { CounterService.start(context) } // Android refuses the start when the app was left meanwhile.
+            else if (distance > RADIUS_M + here.accuracy) CounterService.stop(context)
+        }
+    }
+
+    private fun place(context: Context): Location? {
+        val prefs = Counter.prefs(context)
+        return Location("").apply {
+            latitude = prefs.getString("latitude", null)?.toDoubleOrNull() ?: return null
+            longitude = prefs.getString("longitude", null)?.toDoubleOrNull() ?: return null
+        }
+    }
+
+    /** Android forgets geofences on restart, on app updates and when location is switched off. */
     @SuppressLint("MissingPermission")
     fun register(context: Context, done: (String?) -> Unit = {}) {
-        val prefs = Counter.prefs(context)
-        val latitude = prefs.getString("latitude", null)?.toDoubleOrNull()
-        val longitude = prefs.getString("longitude", null)?.toDoubleOrNull()
-        if (latitude == null || longitude == null || !allowed(context)) return done("Standort-Berechtigung fehlt.")
-        val fence = Geofence.Builder().setRequestId("chaxter").setCircularRegion(latitude, longitude, RADIUS_M)
+        val place = place(context)
+        if (place == null || !allowed(context)) return done("Standort-Berechtigung fehlt.")
+        val fence = Geofence.Builder().setRequestId("chaxter").setCircularRegion(place.latitude, place.longitude, RADIUS_M)
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
             .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT).build()
         val request = GeofencingRequest.Builder().addGeofence(fence)
