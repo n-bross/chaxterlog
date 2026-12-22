@@ -60,17 +60,20 @@ class NotificationTest {
         assertEquals("only in the tapped button", View.GONE, area(R.id.o15_undo))
         pass(2_000)
         assertTrue("half way: ${left()}", left() in 3..5); save("halb-abgelaufen")
-        pass(2_300)
+        pass(1_900)
         assertEquals(0, left()); save("abgelaufen")
         assertEquals("still catches a late tap", View.VISIBLE, area(R.id.u15_undo))
         tap("undo"); settle()
         assertEquals("a late tap does nothing", 0, sent("/undo").size)
-        pass(1_300)
+        pass(600)
         assertNull(Counter.state.value.undo); assertEquals(View.GONE, area(R.id.u15_undo)); save("danach")
     }
 
     @Test fun undoTakesBackTheTappedGroupOnce() {
         tap("u15"); until { visits == 6 }
+        tap("undo"); settle()
+        assertEquals("an accidental double tap keeps the visitor", 0, sent("/undo").size)
+        pass(600)
         tap("undo"); tap("undo"); until { visits == 5 }; settle()
         assertEquals(listOf("""/undo {"group":"u15"}"""), sent("/undo"))
         assertEquals("a double tap must not reach the counting button", View.VISIBLE, area(R.id.u15_undo))
@@ -85,7 +88,7 @@ class NotificationTest {
 
     @Test fun aTapThatWasNotCountedCannotBeTakenBack() {
         reject = true
-        tap("u15"); tap("undo")
+        tap("u15"); pass(600); tap("undo")
         until { Counter.state.value.message.contains("nicht gezählt") }; settle()
         assertEquals("must not take back an earlier visitor", 0, sent("/undo").size)
     }
@@ -133,7 +136,7 @@ class NotificationTest {
         private val result by lazy {
             val path = url.path.substringAfter("/v1")
             requests += "$path $body"
-            if (path == "/visit" && reject) 400 to """{"text":"abgelehnt"}"""
+            if (path == "/visit" && reject) { Thread.sleep(300); 400 to """{"text":"abgelehnt"}""" }
             else {
                 if (path == "/visit") visits++ else if (path == "/undo") visits--
                 200 to """{"u15":$visits,"o15":3}"""

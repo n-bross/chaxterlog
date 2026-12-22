@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -123,16 +124,18 @@ class CounterService : Service() {
         setContentDescription(R.id.o15, "Ü15 plus eins, Stand ${state.o15}")
         setOnClickPendingIntent(R.id.u15, action(U15))
         setOnClickPendingIntent(R.id.o15, action(O15))
-        undo(state, Group.U15, R.id.u15_undo, R.id.u15_timer, R.id.u15_icon)
-        undo(state, Group.O15, R.id.o15_undo, R.id.o15_timer, R.id.o15_icon)
+        undo(state, Group.U15, R.id.u15_undo, R.id.u15_timer, R.id.u15_icon, R.id.u15_undo_label)
+        undo(state, Group.O15, R.id.o15_undo, R.id.o15_timer, R.id.o15_icon, R.id.o15_undo_label)
     }
 
-    /** Undo lies over the end of the button just tapped, so nothing moves and counting on stays possible. */
-    private fun RemoteViews.undo(state: CounterState, group: Group, area: Int, timer: Int, icon: Int) {
+    /** Undo covers the button just tapped while its time runs, like the book key of the Kasse. */
+    private fun RemoteViews.undo(state: CounterState, group: Group, area: Int, timer: Int, icon: Int, label: Int) {
         val undo = state.undo?.takeIf { it.group == group }
         setViewVisibility(area, if (undo == null) View.GONE else View.VISIBLE)
         setProgressBar(timer, UNDO_STEPS, UNDO_STEPS - (undo?.step ?: UNDO_STEPS), false)
-        setInt(icon, "setImageAlpha", if (undo?.open == true) 255 else 90)
+        val alpha = if (undo?.open == true) 255 else 90
+        setInt(icon, "setImageAlpha", alpha)
+        setTextColor(label, Color.argb(alpha, 255, 255, 255))
         setContentDescription(area, "${group.label} plus eins rückgängig machen")
         setOnClickPendingIntent(area, action(UNDO))
     }
